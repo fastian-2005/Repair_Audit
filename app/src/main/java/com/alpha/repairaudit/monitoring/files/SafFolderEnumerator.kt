@@ -2,11 +2,15 @@ package com.alpha.repairaudit.monitoring.files
 
 import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
 
 /**
@@ -31,6 +35,15 @@ data class EnumerationError(
     val displayName: String?,
     val reason: String,
     val isFatal: Boolean = false,
+)
+
+/**
+ * Result of querying a single directory's immediate children, preserving any cursor-level
+ * or row-level diagnostic errors alongside valid child entries.
+ */
+data class DirectoryQueryResult(
+    val items: List<EnumeratedFile>,
+    val errors: List<EnumerationError> = emptyList(),
 )
 
 /**
@@ -60,28 +73,43 @@ interface SafFolderEnumerator {
 
 /**
  * Default implementation of [SafFolderEnumerator] using Android's [ContentResolver]
- * and [DocumentsContract] with resilient error handling and cycle/depth prevention.
+ * and [DocumentsContract] with resilient error handling, cursor diagnostics, and cycle/depth prevention.
+ * Executes enumeration off the main thread via an injectable [ioDispatcher].
  */
-class DefaultSafFolderEnumerator(
-    private val queryChildren: (Uri, String) -> List<EnumeratedFile>,
+class DefaultSafFolderEnumerator internal constructor(
+    private val queryChildrenWithDiagnostics: (Uri, String) -> DirectoryQueryResult,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    @Suppress("UNUSED_PARAMETER") diagnosticMarker: Boolean = true
 ) : SafFolderEnumerator {
+
+    constructor(
+        queryChildren: (Uri, String) -> List<EnumeratedFile>,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) : this(
+        queryChildrenWithDiagnostics = { treeUri, parentDocId ->
+            DirectoryQueryResult(items = queryChildren(treeUri, parentDocId))
+        },
+        ioDispatcher = ioDispatcher,
+        diagnosticMarker = true
+    )
 
     override suspend fun enumerate(
         treeUri: Uri,
         maxDepth: Int,
         maxItems: Int,
         onProgress: ((itemsDiscovered: Int) -> Unit)?
-    ): FolderEnumerationResult {
+    ): FolderEnumerationResult = withContext(ioDispatcher) {
         currentCoroutineContext().ensureActive()
 
         val allFiles = mutableListOf<EnumeratedFile>()
         val errors = mutableListOf<EnumerationError>()
         var directoriesCount = 0
         var totalBytes = 0L
+        var hitMaxItemsLimit = false
 
         val treeUriString = treeUri.toString()
         if (treeUriString.isBlank()) {
-            return FolderEnumerationResult(
+            return@withContext FolderEnumerationResult(
                 rootUri = treeUriString,
                 totalFilesCount = 0,
                 totalDirectoriesCount = 0,
@@ -97,24 +125,15 @@ class DefaultSafFolderEnumerator(
             if (DocumentsContract.isTreeUri(treeUri)) {
                 DocumentsContract.getTreeDocumentId(treeUri)
             } else {
-                null
+                treeUri.lastPathSegment ?: "root"
             }
-        } catch (e: Exception) {
-            errors.add(EnumerationError(treeUriString, null, "Invalid SAF tree URI: ${e.message}", isFatal = true))
-            return FolderEnumerationResult(
-                rootUri = treeUriString,
-                totalFilesCount = 0,
-                totalDirectoriesCount = 0,
-                totalSizeBytes = 0L,
-                files = emptyList(),
-                errors = errors,
-                isComplete = false
-            )
+        } catch (_: Exception) {
+            treeUri.lastPathSegment ?: "root"
         }
 
-        if (rootDocId == null) {
+        if (rootDocId.isBlank()) {
             errors.add(EnumerationError(treeUriString, null, "Could not extract root document ID from tree URI", isFatal = true))
-            return FolderEnumerationResult(
+            return@withContext FolderEnumerationResult(
                 rootUri = treeUriString,
                 totalFilesCount = 0,
                 totalDirectoriesCount = 0,
@@ -125,7 +144,6 @@ class DefaultSafFolderEnumerator(
             )
         }
 
-        // Queue holds pairs of (documentId, Pair(currentDepth, relativeFolderPath))
         data class QueueItem(val documentId: String, val depth: Int, val relativePath: String)
 
         val queue = ArrayDeque<QueueItem>()
@@ -137,54 +155,62 @@ class DefaultSafFolderEnumerator(
         while (queue.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
 
-            if (allFiles.size >= maxItems) {
-                errors.add(
-                    EnumerationError(
-                        treeUriString,
-                        null,
-                        "Maximum item limit ($maxItems) reached during enumeration"
-                    )
-                )
-                break
-            }
-
             val (currentDocId, currentDepth, currentRelativePath) = queue.removeFirst()
             if (currentDepth >= maxDepth) {
                 errors.add(
                     EnumerationError(
                         treeUriString,
                         currentRelativePath,
-                        "Maximum directory recursion depth ($maxDepth) reached for folder: $currentRelativePath"
+                        "Maximum directory recursion depth ($maxDepth) reached for folder: $currentRelativePath",
+                        isFatal = true
                     )
                 )
                 continue
             }
 
-            val children = try {
-                queryChildren(treeUri, currentDocId)
+            val queryResult = try {
+                queryChildrenWithDiagnostics(treeUri, currentDocId)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (secEx: SecurityException) {
-                errors.add(
-                    EnumerationError(
-                        currentDocId,
-                        currentRelativePath,
-                        "Access revoked or permission denied: ${secEx.localizedMessage ?: "SecurityException"}"
+                DirectoryQueryResult(
+                    items = emptyList(),
+                    errors = listOf(
+                        EnumerationError(
+                            currentDocId,
+                            currentRelativePath.ifBlank { null },
+                            "Access revoked or permission denied: ${secEx.localizedMessage ?: "SecurityException"}",
+                            isFatal = true
+                        )
                     )
                 )
-                emptyList()
             } catch (ex: Exception) {
-                errors.add(
-                    EnumerationError(
-                        currentDocId,
-                        currentRelativePath,
-                        "Error listing directory contents: ${ex.localizedMessage ?: "Unknown error"}"
+                DirectoryQueryResult(
+                    items = emptyList(),
+                    errors = listOf(
+                        EnumerationError(
+                            currentDocId,
+                            currentRelativePath.ifBlank { null },
+                            "Error listing directory contents: ${ex.localizedMessage ?: "Unknown error"}",
+                            isFatal = true
+                        )
                     )
                 )
-                emptyList()
             }
 
-            for (child in children) {
+            if (queryResult.errors.isNotEmpty()) {
+                queryResult.errors.forEach { queryErr ->
+                    errors.add(
+                        if (queryErr.displayName == null && currentRelativePath.isNotBlank()) {
+                            queryErr.copy(displayName = currentRelativePath)
+                        } else {
+                            queryErr
+                        }
+                    )
+                }
+            }
+
+            for (child in queryResult.items) {
                 currentCoroutineContext().ensureActive()
 
                 val childRelativePath = if (currentRelativePath.isEmpty()) {
@@ -197,7 +223,6 @@ class DefaultSafFolderEnumerator(
 
                 if (resolvedChild.isDirectory) {
                     directoriesCount++
-                    // Cycle detection
                     if (!visitedDocIds.contains(resolvedChild.documentId)) {
                         visitedDocIds.add(resolvedChild.documentId)
                         queue.add(QueueItem(resolvedChild.documentId, currentDepth + 1, childRelativePath))
@@ -211,23 +236,35 @@ class DefaultSafFolderEnumerator(
                         )
                     }
                 } else {
+                    if (allFiles.size >= maxItems) {
+                        hitMaxItemsLimit = true
+                        errors.add(
+                            EnumerationError(
+                                treeUriString,
+                                null,
+                                "Maximum item limit ($maxItems) reached during enumeration",
+                                isFatal = true
+                            )
+                        )
+                        break
+                    }
                     allFiles.add(resolvedChild)
                     resolvedChild.sizeBytes?.let { if (it > 0) totalBytes += it }
                     onProgress?.invoke(allFiles.size)
                 }
-
-                if (allFiles.size >= maxItems) break
             }
+
+            if (hitMaxItemsLimit) break
         }
 
-        return FolderEnumerationResult(
+        FolderEnumerationResult(
             rootUri = treeUriString,
             totalFilesCount = allFiles.size,
             totalDirectoriesCount = directoriesCount,
             totalSizeBytes = totalBytes,
             files = allFiles,
             errors = errors,
-            isComplete = (errors.none { it.isFatal }) && (allFiles.size < maxItems)
+            isComplete = errors.isEmpty() && !hitMaxItemsLimit
         )
     }
 
@@ -246,53 +283,146 @@ class DefaultSafFolderEnumerator(
         fun create(context: Context): DefaultSafFolderEnumerator {
             val contentResolver = context.contentResolver
             return DefaultSafFolderEnumerator(
-                queryChildren = { treeUri, parentDocId ->
+                queryChildrenWithDiagnostics = { treeUri, parentDocId ->
                     queryChildrenFromResolver(contentResolver, treeUri, parentDocId)
-                }
+                },
+                ioDispatcher = Dispatchers.IO,
+                diagnosticMarker = true
             )
         }
 
         /**
          * Queries the immediate children of a parent document within a SAF tree URI using ContentResolver.
+         * Distinguishes null cursors, provider cursor extras (loading/error), and missing document IDs
+         * rather than silently treating failures as empty directories.
          */
         internal fun queryChildrenFromResolver(
             contentResolver: ContentResolver,
             treeUri: Uri,
             parentDocId: String
-        ): List<EnumeratedFile> {
+        ): DirectoryQueryResult {
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-            val items = mutableListOf<EnumeratedFile>()
-
-            contentResolver.query(
+            val cursor = contentResolver.query(
                 childrenUri,
                 PROJECTION,
                 null,
                 null,
                 null
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            )
+            return extractChildrenFromCursor(
+                cursor = cursor,
+                childrenUriString = childrenUri.toString(),
+                buildDocumentUri = { docId ->
+                    DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                }
+            )
+        }
 
-                while (cursor.moveToNext()) {
-                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
-                    if (docId.isNullOrBlank()) continue
+        /**
+         * Extracts child entries and diagnostic errors from a provider [Cursor].
+         */
+        internal fun extractChildrenFromCursor(
+            cursor: Cursor?,
+            childrenUriString: String,
+            buildDocumentUri: (String) -> String
+        ): DirectoryQueryResult {
+            if (cursor == null) {
+                return DirectoryQueryResult(
+                    items = emptyList(),
+                    errors = listOf(
+                        EnumerationError(
+                            uri = childrenUriString,
+                            displayName = null,
+                            reason = "Storage provider returned null cursor for directory query",
+                            isFatal = true
+                        )
+                    )
+                )
+            }
 
-                    val displayName = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "Unknown" else "Unknown"
-                    val mimeType = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "application/octet-stream" else "application/octet-stream"
+            val items = mutableListOf<EnumeratedFile>()
+            val queryErrors = mutableListOf<EnumerationError>()
+
+            cursor.use { c ->
+                // Check provider cursor extras for loading or error indicators where supported
+                val extras = try {
+                    c.extras
+                } catch (_: Exception) {
+                    null
+                }
+                if (extras != null) {
+                    val providerError = try {
+                        extras.getString(DocumentsContract.EXTRA_ERROR)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (!providerError.isNullOrBlank()) {
+                        queryErrors.add(
+                            EnumerationError(
+                                uri = childrenUriString,
+                                displayName = null,
+                                reason = "Storage provider cursor reported error: $providerError",
+                                isFatal = true
+                            )
+                        )
+                    }
+
+                    val isLoading = try {
+                        extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (isLoading) {
+                        queryErrors.add(
+                            EnumerationError(
+                                uri = childrenUriString,
+                                displayName = null,
+                                reason = "Storage provider is still loading directory contents (partial results)",
+                                isFatal = false
+                            )
+                        )
+                    }
+                }
+
+                val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+                while (c.moveToNext()) {
+                    val docId = if (idIdx >= 0 && !c.isNull(idIdx)) c.getString(idIdx) else null
+                    val rawName = if (nameIdx >= 0 && !c.isNull(nameIdx)) c.getString(nameIdx) else null
+
+                    if (docId.isNullOrBlank()) {
+                        queryErrors.add(
+                            EnumerationError(
+                                uri = childrenUriString,
+                                displayName = rawName,
+                                reason = "Skipped directory entry with missing or blank document ID (name=${rawName ?: "unknown"})",
+                                isFatal = false
+                            )
+                        )
+                        continue
+                    }
+
+                    val displayName = rawName ?: "Unknown"
+                    val mimeType = if (mimeIdx >= 0 && !c.isNull(mimeIdx)) {
+                        c.getString(mimeIdx) ?: "application/octet-stream"
+                    } else {
+                        "application/octet-stream"
+                    }
                     val isDir = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
 
-                    val sizeBytes = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                        cursor.getLong(sizeIdx).takeIf { it >= 0 }
+                    val sizeBytes = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                        c.getLong(sizeIdx).takeIf { it >= 0 }
                     } else null
 
-                    val lastMod = if (modIdx >= 0 && !cursor.isNull(modIdx)) {
-                        cursor.getLong(modIdx).takeIf { it >= 0 }
+                    val lastMod = if (modIdx >= 0 && !c.isNull(modIdx)) {
+                        c.getLong(modIdx).takeIf { it >= 0 }
                     } else null
 
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                    val docUri = buildDocumentUri(docId)
 
                     items.add(
                         EnumeratedFile(
@@ -309,7 +439,7 @@ class DefaultSafFolderEnumerator(
                 }
             }
 
-            return items
+            return DirectoryQueryResult(items = items, errors = queryErrors)
         }
     }
 }

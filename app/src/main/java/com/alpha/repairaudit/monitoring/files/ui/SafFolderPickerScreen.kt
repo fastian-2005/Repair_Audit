@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -19,12 +20,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alpha.repairaudit.core.model.ScanTarget
 import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.monitoring.files.EnumeratedFile
 import com.alpha.repairaudit.monitoring.files.FolderAccessStatus
 import com.alpha.repairaudit.monitoring.files.FolderEnumerationResult
 import com.alpha.repairaudit.monitoring.files.MonitoredFolder
+import com.alpha.repairaudit.ui.auth.LocalExternalSystemFlowNotifier
 import com.alpha.repairaudit.ui.theme.RepairAuditTheme
 
 /**
@@ -37,6 +42,20 @@ fun SafFolderPickerScreen(
 ) {
     val monitoredFolders by viewModel.monitoredFolders.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val notifyExternalFlow = LocalExternalSystemFlowNotifier.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshAccessStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -47,8 +66,15 @@ fun SafFolderPickerScreen(
     SafFolderPickerContent(
         monitoredFolders = monitoredFolders,
         uiState = uiState,
-        onPickFolderClick = { launcher.launch(null) },
-        onRefreshAccess = { viewModel.refreshAccessStatus() },
+        onPickFolderClick = {
+            notifyExternalFlow()
+            launcher.launch(null)
+        },
+        onReGrantTarget = { target ->
+            notifyExternalFlow()
+            launcher.launch(viewModel.prepareReGrant(target))
+        },
+        onRefreshAccess = { viewModel.refreshAccessStatus(notifySummary = true) },
         onEnumerateFolder = { target -> viewModel.enumerateFolder(target) },
         onRemoveFolder = { targetId -> viewModel.onRemoveFolder(targetId) },
         onDismissMessage = { viewModel.clearMessage() },
@@ -70,7 +96,8 @@ fun SafFolderPickerContent(
     onEnumerateFolder: (ScanTarget) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onDismissMessage: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReGrantTarget: (ScanTarget) -> Unit = { onPickFolderClick() }
 ) {
     Scaffold(
         topBar = {
@@ -119,14 +146,14 @@ fun SafFolderPickerContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Browse storage to select folders to monitor. Persistent permissions ensure folders remain accessible across reboots. Enumerate recursively to list nested contents and verify access health.",
+                        text = "Browse storage to select folders to monitor. Persisted URI permissions allow access across reboots while the folder and storage provider remain available. Access checks verify the tree root only; individual subfolders and files are verified during scanning.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Warning banner if any folder has revoked or unavailable access
+            // Warning banner if any folder has revoked, unavailable, or error access state
             if (uiState.hasRevokedOrUnavailableAccess) {
                 Card(
                     colors = CardDefaults.cardColors(
@@ -148,7 +175,7 @@ fun SafFolderPickerContent(
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Text(
-                            text = "One or more monitored folders have revoked permissions or are unavailable (e.g. storage disconnected). Re-select the folder using the button below to re-grant access.",
+                            text = "One or more monitored folders have revoked permissions, are unavailable (e.g. deleted, moved, or storage disconnected), or failed verification. Re-select the folder using the button below to re-grant access.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -205,14 +232,14 @@ fun SafFolderPickerContent(
                 }
             }
 
-            // Header for Selected Folders
+            // Header for Selected Folders with B4.3 usability count
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Monitored Folders (${monitoredFolders.size})",
+                    text = "Monitored Folders (${uiState.usableFoldersCount}/${monitoredFolders.size} usable)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -266,7 +293,7 @@ fun SafFolderPickerContent(
                             monitoredFolder = item,
                             isEnumerating = uiState.isEnumerating && uiState.enumeratingTargetId == item.target.id,
                             onEnumerateClick = { onEnumerateFolder(item.target) },
-                            onReGrantClick = onPickFolderClick,
+                            onReGrantClick = { onReGrantTarget(item.target) },
                             onRemove = { onRemoveFolder(item.target.id) }
                         )
                     }
@@ -385,14 +412,14 @@ fun FolderItemCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "ACCESSIBLE",
+                                text = "ROOT ACCESSIBLE",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
-                            text = "Persistent permission active",
+                            text = "Persisted permission present; root accessible. Descendant access is verified during scanning.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -438,7 +465,7 @@ fun FolderItemCard(
                             )
                         }
                         Text(
-                            text = status.reason,
+                            text = "Persisted permission present; root unavailable — ${status.reason}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -496,9 +523,20 @@ fun FolderItemCard(
                         }
                         if (enumSummary.errors.isNotEmpty()) {
                             Text(
-                                text = "${enumSummary.errors.size} error(s) during recursive listing (e.g. inaccessible subfolders)",
+                                text = "Partial scan: ${enumSummary.errors.size} inaccessible descendant/error(s) detected during scanning.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = enumSummary.errors.first().reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else if (enumSummary.isComplete) {
+                            Text(
+                                text = "All enumerated descendants in this scan were accessible.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline
                             )
                         }
                     }

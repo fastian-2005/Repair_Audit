@@ -8,8 +8,11 @@ import com.alpha.repairaudit.core.model.FileAccessStatus
 import com.alpha.repairaudit.core.model.FileHashStatus
 import com.alpha.repairaudit.core.model.Sha256Hex
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -61,7 +64,16 @@ data class InspectedFile(
  */
 class FileAccessAndHasher(
     private val openInputStream: (Uri) -> InputStream?,
-    private val queryMetadata: (Uri) -> FileMetadata? = { null }
+    private val queryMetadata: (Uri) -> FileMetadata? = { null },
+    private val parseUri: (String) -> Uri? = {
+        try {
+            Uri.parse(it)
+        } catch (_: Exception) {
+            null
+        }
+    },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val metadataCollector: FileMetadataCollector = FileMetadataCollector(parseUri = parseUri)
 ) {
 
     /**
@@ -79,33 +91,32 @@ class FileAccessAndHasher(
         }
 
         val uriString = uri.toString()
-        val docId = documentIdFallback.ifBlank { uri.lastPathSegment ?: "unknown" }
-        val name = uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "unknown"
-
+        val collected = metadataCollector.collectFromUri(uri, documentIdFallback)
         return FileMetadata(
             documentUri = uriString,
-            documentId = docId,
-            displayName = name,
-            mimeType = "application/octet-stream",
-            sizeBytes = null,
-            createdAtEpochMillis = null,
-            modifiedAtEpochMillis = null,
-            isDirectory = false,
-            providerAuthority = uri.authority,
-            accessStatus = FileAccessStatus.UNKNOWN
+            documentId = collected.providerItemId ?: (documentIdFallback.ifBlank { uri.lastPathSegment ?: "unknown" }),
+            displayName = collected.displayName ?: (uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "unknown"),
+            mimeType = collected.mimeType ?: "application/octet-stream",
+            sizeBytes = collected.sizeBytes,
+            createdAtEpochMillis = collected.createdAtEpochMillis,
+            modifiedAtEpochMillis = collected.modifiedAtEpochMillis,
+            isDirectory = collected.isDirectory,
+            providerAuthority = collected.providerAuthority,
+            accessStatus = collected.accessStatus,
+            failureDetails = collected.failureDetails
         )
     }
 
     /**
-     * Reads a file's content incrementally using a 64KB buffer and computes its SHA-256 hash.
+     * Reads a file's content incrementally using a 64KB buffer and computes its SHA-256 hash off the main thread.
      * Never loads the whole file into memory. Checks for coroutine cancellation and
-     * handles access denials, unmounted/missing files, offline cloud files, and I/O exceptions.
+     * handles access denials, unmounted/missing files, offline cloud files, and I/O exceptions safely.
      */
     suspend fun hashFile(
         uri: Uri,
         expectedSizeBytes: Long? = null,
         onProgress: ((bytesRead: Long) -> Unit)? = null
-    ): FileHashResult {
+    ): FileHashResult = withContext(ioDispatcher) {
         currentCoroutineContext().ensureActive()
 
         val uriString = uri.toString()
@@ -114,10 +125,10 @@ class FileAccessAndHasher(
         var totalBytesRead = 0L
 
         var inputStream: InputStream? = null
-        return try {
+        try {
             inputStream = openInputStream(uri)
             if (inputStream == null) {
-                return FileHashResult(
+                return@withContext FileHashResult(
                     documentUri = uriString,
                     sha256 = null,
                     hashStatus = FileHashStatus.PROVIDER_UNAVAILABLE,
@@ -145,7 +156,7 @@ class FileAccessAndHasher(
 
             // Verify the computed hash format matches canonical 64 hex characters
             if (!Sha256Hex.isValid(hexString)) {
-                return FileHashResult(
+                return@withContext FileHashResult(
                     documentUri = uriString,
                     sha256 = null,
                     hashStatus = FileHashStatus.READ_ERROR,
@@ -157,7 +168,7 @@ class FileAccessAndHasher(
 
             // Detect if file size changed significantly during hashing if size was expected
             if (expectedSizeBytes != null && expectedSizeBytes > 0 && totalBytesRead != expectedSizeBytes) {
-                return FileHashResult(
+                return@withContext FileHashResult(
                     documentUri = uriString,
                     sha256 = null,
                     hashStatus = FileHashStatus.FILE_CHANGED_DURING_HASHING,
@@ -187,7 +198,6 @@ class FileAccessAndHasher(
                 details = "Permission denied while accessing content: ${secEx.localizedMessage ?: "SecurityException"}"
             )
         } catch (fnfEx: FileNotFoundException) {
-            // Can occur for offline cloud files or files removed concurrently
             val isCloud = fnfEx.localizedMessage?.contains("cloud", ignoreCase = true) == true
             FileHashResult(
                 documentUri = uriString,
@@ -223,18 +233,8 @@ class FileAccessAndHasher(
         file: EnumeratedFile,
         onProgress: ((bytesRead: Long) -> Unit)? = null
     ): InspectedFile {
+        val collectedMeta = metadataCollector.collectFromEnumeratedFile(file).toFileMetadata()
         if (file.isDirectory) {
-            val meta = FileMetadata(
-                documentUri = file.documentUri,
-                documentId = file.documentId,
-                displayName = file.displayName,
-                mimeType = file.mimeType,
-                sizeBytes = file.sizeBytes,
-                createdAtEpochMillis = null,
-                modifiedAtEpochMillis = file.lastModifiedEpochMillis,
-                isDirectory = true,
-                accessStatus = FileAccessStatus.READABLE
-            )
             val hashRes = FileHashResult(
                 documentUri = file.documentUri,
                 sha256 = null,
@@ -243,47 +243,30 @@ class FileAccessAndHasher(
                 bytesRead = 0L,
                 details = "Item is a directory; content hashing not applicable"
             )
-            return InspectedFile(meta, hashRes)
+            return InspectedFile(collectedMeta.copy(accessStatus = FileAccessStatus.READABLE), hashRes)
         }
 
-        val uri = try {
-            Uri.parse(file.documentUri)
-        } catch (_: RuntimeException) {
-            null
-        }
-
-        val metadata = FileMetadata(
-            documentUri = file.documentUri,
-            documentId = file.documentId,
-            displayName = file.displayName,
-            mimeType = file.mimeType,
-            sizeBytes = file.sizeBytes,
-            createdAtEpochMillis = null,
-            modifiedAtEpochMillis = file.lastModifiedEpochMillis,
-            isDirectory = false,
-            accessStatus = FileAccessStatus.READABLE
-        )
+        val uri = if (file.documentUri.isNotBlank()) {
+            parseUri(file.documentUri)
+        } else null
 
         val hashResult = if (uri != null) {
             hashFile(uri, file.sizeBytes, onProgress)
         } else {
-            // JVM host test fallback where Uri.parse is not mocked
-            val dummyUri = Uri.EMPTY
-            try {
-                hashFile(dummyUri, file.sizeBytes, onProgress)
-            } catch (_: Exception) {
-                FileHashResult(
-                    documentUri = file.documentUri,
-                    sha256 = null,
-                    hashStatus = FileHashStatus.PROVIDER_UNAVAILABLE,
-                    accessStatus = FileAccessStatus.PROVIDER_UNAVAILABLE,
-                    bytesRead = 0L,
-                    details = "Cannot parse document URI in current runtime"
-                )
-            }
+            FileHashResult(
+                documentUri = file.documentUri,
+                sha256 = null,
+                hashStatus = FileHashStatus.PROVIDER_UNAVAILABLE,
+                accessStatus = FileAccessStatus.PROVIDER_UNAVAILABLE,
+                bytesRead = 0L,
+                details = "Cannot parse document URI in current runtime"
+            )
         }
 
-        val finalMeta = metadata.copy(accessStatus = hashResult.accessStatus)
+        val finalMeta = collectedMeta.copy(
+            accessStatus = hashResult.accessStatus,
+            failureDetails = hashResult.details ?: collectedMeta.failureDetails
+        )
         return InspectedFile(finalMeta, hashResult)
     }
 
@@ -309,7 +292,9 @@ class FileAccessAndHasher(
                 },
                 queryMetadata = { uri ->
                     queryMetadataFromResolver(contentResolver, uri)
-                }
+                },
+                parseUri = { try { Uri.parse(it) } catch (_: Exception) { null } },
+                ioDispatcher = Dispatchers.IO
             )
         }
 

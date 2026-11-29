@@ -1,5 +1,12 @@
 package com.alpha.repairaudit.monitoring.files.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,30 +14,38 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alpha.repairaudit.core.model.FileAccessStatus
 import com.alpha.repairaudit.core.model.FileHashStatus
 import com.alpha.repairaudit.monitoring.files.edgecase.EdgeCaseReport
-import com.alpha.repairaudit.monitoring.files.edgecase.EdgeCaseResult
 import com.alpha.repairaudit.monitoring.files.edgecase.EdgeCaseTestStatus
-import com.alpha.repairaudit.monitoring.files.edgecase.EdgeCaseType
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaCategory
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaCategoryAccess
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaStoreItem
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaStoreScanResult
 import com.alpha.repairaudit.monitoring.files.mediastore.PermissionAccessLevel
+import com.alpha.repairaudit.monitoring.files.mediastore.UriAccessLifetime
+import com.alpha.repairaudit.ui.auth.LocalExternalSystemFlowNotifier
+import com.alpha.repairaudit.ui.permissions.StoragePermissionController
+import com.alpha.repairaudit.ui.permissions.StoragePermissionOutcome
 import com.alpha.repairaudit.ui.theme.RepairAuditTheme
 
 /**
- * Stateful entry composable for MediaStore Access & Edge Case Testing Screen.
+ * Stateful entry composable for MediaStore Access & Simulated Self-Test Screen.
  */
 @Composable
 fun MediaStorePickerScreen(
@@ -38,20 +53,89 @@ fun MediaStorePickerScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val notifyExternalFlow = LocalExternalSystemFlowNotifier.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshCategoryAccess()
+                viewModel.refreshPickedUrisAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.processPickedUris(uris, context)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        val activity = context.findActivity()
+        val rationaleMap = grantResults.keys.associateWith { perm ->
+            activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, perm) } ?: true
+        }
+        viewModel.onPermissionRequestResult(
+            grantResults = grantResults,
+            shouldShowRationale = rationaleMap
+        )
+    }
+
+    val requestScopePermissions = {
+        val plan = viewModel.getPermissionsForSelectedScope()
+        if (plan.permissionsToRequest.isEmpty()) {
+            viewModel.onEmptyScopePermissionRequest()
+        } else {
+            notifyExternalFlow()
+            permissionLauncher.launch(plan.permissionsToRequest.toTypedArray())
+        }
+    }
 
     MediaStorePickerContent(
         uiState = uiState,
         onRefreshAccess = { viewModel.refreshCategoryAccess() },
         onScanCategory = { category -> viewModel.scanCategory(category) },
+        onToggleScopeCategory = { category -> viewModel.toggleScopeCategory(category) },
         onRunEdgeCases = { viewModel.runEdgeCaseDiagnostics() },
+        onLaunchPhotoPicker = {
+            notifyExternalFlow()
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                )
+            )
+        },
+        onRequestPermissions = requestScopePermissions,
+        onOpenAppSettings = {
+            notifyExternalFlow()
+            runCatching {
+                context.startActivity(StoragePermissionController.buildAppSettingsIntent(context))
+            }
+        },
         onDismissMessage = { viewModel.clearMessage() },
         modifier = modifier
     )
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
- * Stateless UI content for MediaStore permissions inspection, category scanning,
- * and 7-scenario storage edge case verification.
+ * Stateless UI content for MediaStore permissions inspection, scope-based permission requests,
+ * category scanning, system photo picker scoped selection, and simulated self-test verification.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,13 +144,17 @@ fun MediaStorePickerContent(
     onRefreshAccess: () -> Unit,
     onScanCategory: (MediaCategory) -> Unit,
     onRunEdgeCases: () -> Unit,
+    onLaunchPhotoPicker: () -> Unit,
+    onRequestPermissions: () -> Unit,
     onDismissMessage: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleScopeCategory: (MediaCategory) -> Unit = {},
+    onOpenAppSettings: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("MediaStore & Edge Cases") },
+                title = { Text("MediaStore & Self-Test") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -104,16 +192,142 @@ fun MediaStorePickerContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "MediaStore Collections & Edge Cases (B1.7, B1.8)",
+                        text = "MediaStore & Android 14+ Partial Access (B1.7, B1.8)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Inspects permission levels (Full / Android 14+ Partial), queries shared media collections, streams SHA-256 hashes without loading files into memory, and audits 7 storage edge cases (large files, deep nesting, cloud offline, unreadable streams, revoked permissions, moved folders, unavailable providers).",
+                        text = "Detects Full, Partial (User-Selected), and Denied media permissions across Images, Video, and Audio. Use System Photo Picker for scoped selections without broad permissions, or use the SAF Folder Picker for non-media folders and Downloads.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // Selected monitoring scope toggles (B4.2)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Selected Monitoring Scope (B4.2)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MediaCategory.entries.forEach { category ->
+                        val selected = category in uiState.selectedScopeCategories
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onToggleScopeCategory(category) },
+                            label = { Text(category.name) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Action row: Request permissions for selected scope & System Photo Picker
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onRequestPermissions,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Request Scope Access", fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = onLaunchPhotoPicker,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("System Photo Picker", fontSize = 13.sp)
+                }
+            }
+
+            // Permission outcome banner (GRANTED / LIMITED / DENIED / PERMANENTLY_DENIED)
+            uiState.permissionOutcome?.let { outcome ->
+                if (outcome != StoragePermissionOutcome.GRANTED) {
+                    val (cardColor, textColor, badgeLabel) = when (outcome) {
+                        StoragePermissionOutcome.LIMITED -> Triple(
+                            MaterialTheme.colorScheme.tertiaryContainer,
+                            MaterialTheme.colorScheme.onTertiaryContainer,
+                            "LIMITED ACCESS"
+                        )
+                        StoragePermissionOutcome.PERMANENTLY_DENIED -> Triple(
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.onErrorContainer,
+                            "SETTINGS REQUIRED"
+                        )
+                        StoragePermissionOutcome.DENIED -> Triple(
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                            MaterialTheme.colorScheme.onErrorContainer,
+                            "PERMISSION DENIED"
+                        )
+                        StoragePermissionOutcome.NO_SCOPE_SELECTED -> Triple(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            "NO SCOPE SELECTED"
+                        )
+                        StoragePermissionOutcome.GRANTED -> Triple(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                            "GRANTED"
+                        )
+                    }
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = cardColor),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Scope Permission Status: $badgeLabel",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = textColor
+                            )
+                            uiState.permissionGuidanceMessage?.let { guidance ->
+                                Text(
+                                    text = guidance,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = textColor
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (uiState.shouldOfferSelectMoreVisualMedia) {
+                                    OutlinedButton(
+                                        onClick = onRequestPermissions,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("Select More Media", fontSize = 12.sp)
+                                    }
+                                }
+                                if (uiState.shouldOfferAppSettings) {
+                                    Button(
+                                        onClick = onOpenAppSettings,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("Open App Settings", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -166,7 +380,7 @@ fun MediaStorePickerContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MediaCategory.values().forEach { category ->
+                MediaCategory.entries.forEach { category ->
                     val access = uiState.categoryAccessMap[category]
                     CategoryChipCard(
                         category = category,
@@ -179,7 +393,7 @@ fun MediaStorePickerContent(
                 }
             }
 
-            // Edge Case Test Diagnostics Action Card
+            // Simulated Self-Test Action Card
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -196,13 +410,13 @@ fun MediaStorePickerContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Storage Edge-Case Audit (7 Scenarios)",
+                            text = "Simulated Self-Test (7 Scenarios)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                         Text(
-                            text = "Audits large files, deep nesting, cloud offline, unreadable files, revoked permissions, moved folders & provider crashes.",
+                            text = "Runs an in-memory simulated self-test of large streams, deep nesting, offline cloud errors, I/O errors, permission denial, missing folders, and null streams.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -212,26 +426,74 @@ fun MediaStorePickerContent(
                         enabled = !uiState.isRunningEdgeCases,
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text(if (uiState.isRunningEdgeCases) "Auditing..." else "Run Suite")
+                        Text(if (uiState.isRunningEdgeCases) "Running..." else "Run Self-Test")
                     }
                 }
             }
 
-            // Render Edge Case Diagnostic Suite Summary if available
+            // Render Simulated Self-Test Summary if available
             uiState.edgeCaseReport?.let { report ->
                 EdgeCaseReportCard(report = report)
             }
 
-            // Render Category Scan Results Item List
-            val scanResult = uiState.scanResult
-            if (scanResult != null) {
+            // Render Category Scan Results Item List (or Photo Picker picked results)
+            val activeScanResult = uiState.pickedUrisScanResult ?: uiState.scanResult
+            if (activeScanResult != null) {
+                val sectionTitle = if (activeScanResult.isPhotoPickerSelection) {
+                    "Photo Picker Selections (${activeScanResult.items.size} items — scoped picker access)"
+                } else {
+                    "MediaStore Collection: ${activeScanResult.category?.name ?: "UNKNOWN"} (${activeScanResult.items.size} items)"
+                }
                 Text(
-                    text = "Category Results: ${scanResult.category.name} (${scanResult.items.size} items)",
+                    text = sectionTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
 
-                if (scanResult.items.isEmpty()) {
+                if (activeScanResult.isPhotoPickerSelection) {
+                    val persistableCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.PERSISTABLE }
+                    val temporaryCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.TEMPORARY }
+                    val expiredCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.EXPIRED }
+                    val unavailableCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.UNAVAILABLE }
+                    Text(
+                        text = "Separate from MediaStore permissions • Persistable: $persistableCount, Temporary (session-only): $temporaryCount, Expired/Revoked: $expiredCount, Unavailable/Offline: $unavailableCount",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+
+                if (activeScanResult.isTruncated || activeScanResult.errors.isNotEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (activeScanResult.isTruncated) {
+                                Text(
+                                    text = "Partial result: query was truncated at limit; additional items exist.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            activeScanResult.errors.firstOrNull()?.let { firstErr ->
+                                Text(
+                                    text = firstErr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activeScanResult.items.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -244,7 +506,11 @@ fun MediaStorePickerContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No accessible items found in ${scanResult.category.name} collection.",
+                            text = if (activeScanResult.errors.isNotEmpty()) {
+                                "Collection query failed; see notice above."
+                            } else {
+                                "No accessible items found."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -256,7 +522,7 @@ fun MediaStorePickerContent(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(scanResult.items, key = { it.documentUri }) { item ->
+                        items(activeScanResult.items, key = { it.documentUri }) { item ->
                             MediaStoreItemCard(item = item)
                         }
                     }
@@ -354,7 +620,7 @@ fun EdgeCaseReportCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Edge Case Audit Report: ${report.passedCount}/${report.totalCases} Scenarios Passed",
+                text = "Simulated Self-Test Report: ${report.passedCount}/${report.totalCases} Scenarios Passed",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -412,7 +678,7 @@ fun MediaStoreItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.displayName ?: "ID: ${item.mediaId}",
+                    text = item.displayName ?: item.mediaId?.let { "ID: $it" } ?: "Unnamed item",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
@@ -434,10 +700,55 @@ fun MediaStoreItemCard(
             }
 
             Text(
-                text = "MIME: ${item.mimeType ?: "unknown"} | Size: ${item.sizeBytes ?: "unknown"} B",
+                text = "Category: ${item.category?.name ?: "UNKNOWN"} | MIME: ${item.mimeType ?: "unknown"} | Size: ${item.sizeBytes?.let { "$it B" } ?: "unknown"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
+
+            item.accessLifetime?.let { lifetime ->
+                val (label, bgColor, fgColor) = when (lifetime) {
+                    UriAccessLifetime.PERSISTABLE -> Triple(
+                        "PERSISTABLE GRANT",
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    UriAccessLifetime.TEMPORARY -> Triple(
+                        "TEMPORARY (May expire on restart)",
+                        MaterialTheme.colorScheme.tertiaryContainer,
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    UriAccessLifetime.EXPIRED -> Triple(
+                        "EXPIRED / REVOKED",
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    UriAccessLifetime.UNAVAILABLE -> {
+                        val unavailableLabel = when (item.accessStatus) {
+                            FileAccessStatus.CLOUD_ITEM_OFFLINE -> "UNAVAILABLE (Cloud offline)"
+                            FileAccessStatus.READ_ERROR -> "UNAVAILABLE (Temporary I/O error)"
+                            FileAccessStatus.PROVIDER_UNAVAILABLE -> "UNAVAILABLE (Provider offline)"
+                            else -> "UNAVAILABLE / UNKNOWN"
+                        }
+                        Triple(
+                            unavailableLabel,
+                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Surface(
+                    color = bgColor,
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = fgColor,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -474,14 +785,13 @@ fun MediaStorePickerContentPreview() {
                 categoryAccessMap = mapOf(
                     MediaCategory.IMAGES to MediaCategoryAccess(MediaCategory.IMAGES, PermissionAccessLevel.FULL, emptyList(), emptyList()),
                     MediaCategory.VIDEO to MediaCategoryAccess(MediaCategory.VIDEO, PermissionAccessLevel.PARTIAL, emptyList(), emptyList()),
-                    MediaCategory.AUDIO to MediaCategoryAccess(MediaCategory.AUDIO, PermissionAccessLevel.DENIED, emptyList(), emptyList()),
-                    MediaCategory.FILES_DOWNLOADS to MediaCategoryAccess(MediaCategory.FILES_DOWNLOADS, PermissionAccessLevel.FULL, emptyList(), emptyList())
+                    MediaCategory.AUDIO to MediaCategoryAccess(MediaCategory.AUDIO, PermissionAccessLevel.DENIED, emptyList(), emptyList())
                 ),
                 scanResult = MediaStoreScanResult(
                     category = MediaCategory.IMAGES,
                     accessLevel = PermissionAccessLevel.FULL,
-                    totalItemsCount = 2,
-                    hashedItemsCount = 2,
+                    totalItemsCount = 1,
+                    hashedItemsCount = 1,
                     failedItemsCount = 0,
                     items = listOf(
                         MediaStoreItem(
@@ -502,6 +812,8 @@ fun MediaStorePickerContentPreview() {
             onRefreshAccess = {},
             onScanCategory = {},
             onRunEdgeCases = {},
+            onLaunchPhotoPicker = {},
+            onRequestPermissions = {},
             onDismissMessage = {}
         )
     }

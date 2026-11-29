@@ -1,5 +1,6 @@
 package com.alpha.repairaudit.monitoring.files.ui
 
+import android.net.TestUri
 import com.alpha.repairaudit.core.model.ScanTarget
 import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.fake.FakeFileInventoryRepository
@@ -33,7 +34,8 @@ class FolderPickerViewModelTest {
             releasePersistablePermission = {},
             checkFolderAccess = { simulatedAccessStatus },
             resolveDisplayName = { uri -> "Test-$uri" },
-            idGenerator = { "target-1" }
+            idGenerator = { "target-1" },
+            ioDispatcher = Dispatchers.Unconfined
         )
         // Pass a direct scope for JVM tests
         viewModel = FolderPickerViewModel(manager, CoroutineScope(Dispatchers.Unconfined))
@@ -104,6 +106,22 @@ class FolderPickerViewModelTest {
     }
 
     @Test
+    fun refreshAccessStatus_errorStatus_updatesIssueFlag() = runBlocking {
+        repository.replaceScanTargets(
+            listOf(ScanTarget("target-1", ScanTargetType.SAF_FOLDER, "Docs", "content://test/docs"))
+        )
+        simulatedAccessStatus = FolderAccessStatus.Error("Provider failed")
+
+        viewModel.refreshAccessStatus()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.hasRevokedOrUnavailableAccess)
+        val monitored = viewModel.monitoredFolders.value
+        assertEquals(1, monitored.size)
+        assertTrue(monitored.first().accessStatus is FolderAccessStatus.Error)
+    }
+
+    @Test
     fun clearMessage_resetsUiStateMessage() = runBlocking {
         viewModel.onFolderSelected(null)
         assertNotNull(viewModel.uiState.value.message)
@@ -111,5 +129,50 @@ class FolderPickerViewModelTest {
         viewModel.clearMessage()
         assertNull(viewModel.uiState.value.message)
         assertFalse(viewModel.uiState.value.isError)
+    }
+
+    @Test
+    fun refreshAccessStatus_withNotifySummary_tracksUsableAndUnusableFolderCounts() = runBlocking {
+        repository.replaceScanTargets(
+            listOf(
+                ScanTarget("target-1", ScanTargetType.SAF_FOLDER, "Docs", "content://test/docs"),
+                ScanTarget("target-2", ScanTargetType.SAF_FOLDER, "Pics", "content://test/pics")
+            )
+        )
+        val perTargetManager = SafFolderManager(
+            repository = repository,
+            takePersistablePermission = {},
+            checkFolderAccess = { uri ->
+                if (uri.endsWith("docs")) FolderAccessStatus.Accessible
+                else FolderAccessStatus.PermissionRevoked("Revoked")
+            },
+            resolveDisplayName = { "Folder" },
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        val multiViewModel = FolderPickerViewModel(perTargetManager, CoroutineScope(Dispatchers.Unconfined))
+
+        multiViewModel.refreshAccessStatus(notifySummary = true)
+
+        val state = multiViewModel.uiState.value
+        assertEquals(1, state.usableFoldersCount)
+        assertEquals(1, state.unusableFoldersCount)
+        assertTrue(state.hasRevokedOrUnavailableAccess)
+        assertTrue(state.isError)
+        assertTrue(state.message?.contains("1 of 2") == true)
+        assertFalse(multiViewModel.areAllSelectedFoldersUsable())
+    }
+
+    @Test
+    fun prepareReGrant_setsPendingTargetAndParsesTargetUri() = runBlocking {
+        val target = ScanTarget("target-1", ScanTargetType.SAF_FOLDER, "Docs", "content://test/docs")
+        val testViewModel = FolderPickerViewModel(
+            safFolderManager = manager,
+            coroutineScope = CoroutineScope(Dispatchers.Unconfined),
+            parseUri = { TestUri(it) }
+        )
+        val hintUri = testViewModel.prepareReGrant(target)
+
+        assertEquals("target-1", testViewModel.uiState.value.pendingReGrantTargetId)
+        assertEquals("content://test/docs", hintUri?.toString())
     }
 }

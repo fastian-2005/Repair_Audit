@@ -1,0 +1,1011 @@
+package com.alpha.repairaudit.monitoring.files
+
+import com.alpha.repairaudit.core.model.EvidenceClassification
+import com.alpha.repairaudit.core.model.FileAccessStatus
+import com.alpha.repairaudit.core.model.FileChangeFinding
+import com.alpha.repairaudit.core.model.FileChangeType
+import com.alpha.repairaudit.core.model.FileHashStatus
+import com.alpha.repairaudit.core.model.FileScanItem
+import com.alpha.repairaudit.core.model.FileScanResult
+import com.alpha.repairaudit.core.model.ScanTarget
+import com.alpha.repairaudit.core.model.ScanType
+import com.alpha.repairaudit.core.model.TargetScanStatus
+import java.net.URLDecoder
+import java.security.MessageDigest
+
+/**
+ * B7.4 – Detected file appearing in the monitored scope after baseline (and/or previous scan).
+ */
+data class AdditionFinding(
+    val targetId: String,
+    val targetDisplayName: String,
+    val item: FileScanItem,
+    val location: String,
+    val appearedSincePreviousScan: Boolean,
+    val explanation: String
+)
+
+/**
+ * B7.5 – Distinguishes genuine likely removals from missing coverage caused by revoked folder
+ * permissions, unavailable providers, or incomplete enumeration.
+ */
+enum class RemovalClassification {
+    LIKELY_REMOVED,
+    ACCESS_OR_PROVIDER_UNAVAILABLE
+}
+
+data class RemovalOrAccessLossFinding(
+    val targetId: String,
+    val targetDisplayName: String,
+    val priorItem: FileScanItem,
+    val priorLocation: String,
+    val classification: RemovalClassification,
+    val explanation: String
+)
+
+data class AccessLostTargetNotice(
+    val targetId: String,
+    val targetDisplayName: String,
+    val targetStatus: TargetScanStatus,
+    val previouslyKnownCount: Int,
+    val reason: String
+)
+
+/**
+ * B7.6 – Metadata and content fields tracked for file modification detection.
+ */
+enum class ChangedMetadataField {
+    CONTENT_SHA256,
+    SIZE_BYTES,
+    MODIFIED_TIMESTAMP,
+    CREATED_TIMESTAMP,
+    DISPLAY_NAME,
+    MIME_TYPE,
+    TRASHED_STATE,
+    ACCESS_STATUS
+}
+
+enum class ModificationKind {
+    CONTENT_CHANGED,
+    METADATA_ONLY_CHANGED,
+    ACCESS_OR_HASH_DEGRADED
+}
+
+data class ModificationFinding(
+    val targetId: String,
+    val targetDisplayName: String,
+    val beforeItem: FileScanItem,
+    val afterItem: FileScanItem,
+    val location: String,
+    val kind: ModificationKind,
+    val changedFields: Set<ChangedMetadataField>,
+    val contentVerified: Boolean,
+    val changedSincePreviousScan: Boolean,
+    val explanation: String
+)
+
+/**
+ * B7.7 – Likely rename or move inferred from matching SHA-256 digest and metadata.
+ * Never claims absolute certainty because SAF/MediaStore identities can change across moves.
+ */
+enum class MoveOrRenameKind {
+    LIKELY_RENAMED,
+    LIKELY_MOVED,
+    LIKELY_MOVED_AND_RENAMED
+}
+
+data class LikelyMoveOrRenameFinding(
+    val beforeItem: FileScanItem,
+    val afterItem: FileScanItem,
+    val beforeTargetName: String,
+    val afterTargetName: String,
+    val beforeLocation: String,
+    val afterLocation: String,
+    val kind: MoveOrRenameKind,
+    val sha256: String,
+    val isCrossTarget: Boolean,
+    val explanation: String
+)
+
+/**
+ * B7.8 – Duplicate files sharing the same SHA-256 digest within the monitored scope,
+ * including their respective names and locations.
+ */
+data class DuplicateFileEntry(
+    val itemId: String,
+    val targetId: String,
+    val targetDisplayName: String,
+    val displayName: String,
+    val location: String,
+    val documentUri: String?,
+    val mimeType: String?,
+    val sizeBytes: Long?,
+    val modifiedAtEpochMillis: Long? = null,
+    val scannedAtEpochMillis: Long? = null
+)
+
+data class DuplicateFileGroup(
+    val sha256: String,
+    val sizeBytes: Long?,
+    val mimeType: String?,
+    val entries: List<DuplicateFileEntry>
+)
+
+/**
+ * B7.11 – Preserved status for an individual file that became unreadable, inaccessible, or
+ * unavailable due to revoked permissions, offline cloud storage, provider failure, or moved folders,
+ * rather than treating it as deleted.
+ */
+data class UnavailableItemNotice(
+    val targetId: String,
+    val targetDisplayName: String,
+    val item: FileScanItem,
+    val location: String,
+    val accessStatus: FileAccessStatus,
+    val hashStatus: FileHashStatus,
+    val wasReadableInBaseline: Boolean,
+    val explanation: String
+)
+
+/**
+ * B7.15 – Explicit evidence-classification summary distinguishing directly observed inventory items
+ * from inferred scan-comparison changes and unavailable items/gaps.
+ */
+data class ChangeClassificationSummary(
+    val observedInventoryItemCount: Int = 0,
+    val inferredChangeFindingCount: Int = 0,
+    val unavailableFindingCount: Int = 0
+)
+
+/**
+ * Unified comparison & duplicate detection report across baseline, previous scan (if any),
+ * and current scan (B7.4 – B7.15).
+ */
+data class FileAuditAnalysisResult(
+    val sessionId: String,
+    val baselineScanId: String,
+    val previousScanId: String?,
+    val comparisonScanId: String,
+    val comparisonScanType: ScanType,
+    val comparedAtEpochMillis: Long,
+    val additions: List<AdditionFinding>,
+    val removals: List<RemovalOrAccessLossFinding>,
+    val accessLostNotices: List<AccessLostTargetNotice>,
+    val modifications: List<ModificationFinding>,
+    val likelyMovesOrRenames: List<LikelyMoveOrRenameFinding>,
+    val duplicateGroups: List<DuplicateFileGroup>,
+    val unavailableNotes: List<String>,
+    val repositoryFindings: List<FileChangeFinding>,
+    val screenshotOrRecordingFindings: List<DetectedMediaArtifactFinding> = emptyList(),
+    val downloadOrApkFindings: List<DetectedDownloadOrApkFinding> = emptyList(),
+    val unavailableItems: List<UnavailableItemNotice> = emptyList(),
+    val classificationSummary: ChangeClassificationSummary = ChangeClassificationSummary()
+) {
+    val likelyRemovedCount: Int
+        get() = removals.count { it.classification == RemovalClassification.LIKELY_REMOVED }
+
+    val accessLostCount: Int
+        get() = removals.count { it.classification == RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE }
+
+    val totalIssueCount: Int
+        get() = additions.size + likelyRemovedCount + modifications.size + likelyMovesOrRenames.size
+}
+
+/**
+ * Analyzes [FileScanResult] snapshots across a repair session to detect:
+ * - Additions (B7.4) vs baseline and previous scan
+ * - Removals vs access/provider unavailability (B7.5, B7.11)
+ * - Content & metadata modifications (B7.6)
+ * - Likely renames / moves across same or different targets (B7.7)
+ * - Duplicate files sharing identical SHA-256 digests with names and locations (B7.8)
+ * - Newly appearing screenshots & screen recordings (B7.9)
+ * - Newly appearing downloaded documents & APK files (B7.10)
+ * - Explicit evidence classification (OBSERVED / INFERRED / UNAVAILABLE) (B7.15)
+ *
+ * Also produces validated [FileChangeFinding] records compatible with Member A's
+ * [com.alpha.repairaudit.core.repository.FileInventoryRepository.saveFindings].
+ */
+class FileChangeDetectionEngine(
+    private val idPrefix: String = "file-diff"
+) {
+
+    /**
+     * Runs full comparison & duplicate analysis between [baseline], optional [previous], and [current].
+     * When [current] is itself the [ScanType.BASELINE] scan, returns duplicate groups for the baseline
+     * without inventing diff findings against itself.
+     */
+    fun analyze(
+        sessionTargets: List<ScanTarget>,
+        baseline: FileScanResult,
+        current: FileScanResult,
+        previous: FileScanResult? = null,
+        comparedAtEpochMillis: Long = current.run.endedAtEpochMillis ?: current.run.requestedAtEpochMillis
+    ): FileAuditAnalysisResult {
+        require(baseline.run.sessionId == current.run.sessionId) { "Scans must belong to the same session" }
+        require(baseline.run.type == ScanType.BASELINE) { "Baseline scan must have type BASELINE" }
+
+        val targetNames = sessionTargets.associate { it.id to it.displayName }
+        val duplicateGroups = detectDuplicates(current.items, targetNames)
+        val observedCurrentCount = current.items.count { it.classification == EvidenceClassification.OBSERVED }
+        val currentUnavailableItems = collectCurrentUnavailableItems(
+            currentItems = current.items,
+            baselineItems = baseline.items,
+            targetNames = targetNames
+        )
+
+        if (current.run.id == baseline.run.id || current.run.type == ScanType.BASELINE) {
+            return FileAuditAnalysisResult(
+                sessionId = baseline.run.sessionId,
+                baselineScanId = baseline.run.id,
+                previousScanId = null,
+                comparisonScanId = current.run.id,
+                comparisonScanType = current.run.type,
+                comparedAtEpochMillis = comparedAtEpochMillis,
+                additions = emptyList(),
+                removals = emptyList(),
+                accessLostNotices = emptyList(),
+                modifications = emptyList(),
+                likelyMovesOrRenames = emptyList(),
+                duplicateGroups = duplicateGroups,
+                unavailableNotes = emptyList(),
+                repositoryFindings = emptyList(),
+                screenshotOrRecordingFindings = emptyList(),
+                downloadOrApkFindings = emptyList(),
+                unavailableItems = currentUnavailableItems,
+                classificationSummary = ChangeClassificationSummary(
+                    observedInventoryItemCount = observedCurrentCount,
+                    inferredChangeFindingCount = 0,
+                    unavailableFindingCount = currentUnavailableItems.size
+                )
+            )
+        }
+
+        val effectivePrevious = previous?.takeIf { it.run.id != baseline.run.id && it.run.id != current.run.id }
+        val additions = mutableListOf<AdditionFinding>()
+        val removals = mutableListOf<RemovalOrAccessLossFinding>()
+        val accessLostNotices = mutableListOf<AccessLostTargetNotice>()
+        val modifications = mutableListOf<ModificationFinding>()
+        val unavailableNotes = mutableListOf<String>()
+        val repoFindings = mutableListOf<FileChangeFinding>()
+
+        val candidateRemoved = mutableListOf<FileScanItem>()
+        val candidateAdded = mutableListOf<FileScanItem>()
+
+        val allTargetIds = (baseline.run.targetIds + current.run.targetIds).distinct()
+        val baselineOutcomes = baseline.run.targetOutcomes.associateBy { it.targetId }
+        val currentOutcomes = current.run.targetOutcomes.associateBy { it.targetId }
+
+        val prevByTargetAndKey = effectivePrevious?.items
+            ?.groupBy { it.targetId }
+            ?.mapValues { (_, list) ->
+                list.mapNotNull { item -> identityKey(item)?.let { it to item } }.toMap()
+            }
+            .orEmpty()
+
+        for (targetId in allTargetIds) {
+            val targetName = targetNames[targetId] ?: targetId
+            val oldOutcome = baselineOutcomes[targetId]
+            val newOutcome = currentOutcomes[targetId]
+            val oldItems = baseline.items.filter { it.targetId == targetId }
+            val newItems = current.items.filter { it.targetId == targetId }
+
+            val oldComplete = oldOutcome?.status == TargetScanStatus.COMPLETE
+            val newComplete = newOutcome?.status == TargetScanStatus.COMPLETE
+
+            if (!newComplete) {
+                val lossReason = newOutcome?.details
+                    ?: "Target '$targetName' did not finish complete enumeration (${newOutcome?.status?.name ?: "UNAVAILABLE"})."
+                accessLostNotices += AccessLostTargetNotice(
+                    targetId = targetId,
+                    targetDisplayName = targetName,
+                    targetStatus = newOutcome?.status ?: TargetScanStatus.UNAVAILABLE,
+                    previouslyKnownCount = oldItems.size,
+                    reason = lossReason
+                )
+                oldItems.forEach { priorItem ->
+                    removals += RemovalOrAccessLossFinding(
+                        targetId = targetId,
+                        targetDisplayName = targetName,
+                        priorItem = priorItem,
+                        priorLocation = formatLocation(priorItem, targetName),
+                        classification = RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE,
+                        explanation = "Folder access or provider availability was lost ($lossReason); absence cannot be treated as a removal."
+                    )
+                }
+                unavailableNotes += "$targetName: $lossReason"
+                if (oldItems.isNotEmpty() || newItems.isNotEmpty()) {
+                    repoFindings += unavailableFinding(
+                        sessionId = baseline.run.sessionId,
+                        baselineScanId = baseline.run.id,
+                        comparisonScanId = current.run.id,
+                        beforeIds = oldItems.map { it.id },
+                        afterIds = newItems.map { it.id },
+                        comparedAtEpochMillis = comparedAtEpochMillis,
+                        explanation = "Target '$targetName' lost access or failed complete enumeration ($lossReason); missing files are UNAVAILABLE, not REMOVED."
+                    )
+                }
+                continue
+            }
+
+            if (!oldComplete) {
+                val reason = oldOutcome?.details ?: "Baseline enumeration for '$targetName' was incomplete (${oldOutcome?.status?.name ?: "UNAVAILABLE"})."
+                unavailableNotes += "$targetName: $reason"
+                oldItems.forEach { priorItem ->
+                    removals += RemovalOrAccessLossFinding(
+                        targetId = targetId,
+                        targetDisplayName = targetName,
+                        priorItem = priorItem,
+                        priorLocation = formatLocation(priorItem, targetName),
+                        classification = RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE,
+                        explanation = "Baseline for '$targetName' was incomplete ($reason); missing items are marked unavailable rather than removed."
+                    )
+                }
+                if (oldItems.isNotEmpty() || newItems.isNotEmpty()) {
+                    repoFindings += unavailableFinding(
+                        sessionId = baseline.run.sessionId,
+                        baselineScanId = baseline.run.id,
+                        comparisonScanId = current.run.id,
+                        beforeIds = oldItems.map { it.id },
+                        afterIds = newItems.map { it.id },
+                        comparedAtEpochMillis = comparedAtEpochMillis,
+                        explanation = reason
+                    )
+                }
+            }
+
+            val oldByIdentity = oldItems.mapNotNull { item -> identityKey(item)?.let { it to item } }
+                .groupBy({ it.first }, { it.second })
+            val newByIdentity = newItems.mapNotNull { item -> identityKey(item)?.let { it to item } }
+                .groupBy({ it.first }, { it.second })
+
+            val unidentifiedOld = oldItems.filter { identityKey(it) == null }
+            val unidentifiedNew = newItems.filter { identityKey(it) == null }
+            if (unidentifiedOld.isNotEmpty() || unidentifiedNew.isNotEmpty()) {
+                val msg = "Some items in '$targetName' lack a stable URI or provider ID and could not be matched across scans."
+                unavailableNotes += msg
+                repoFindings += unavailableFinding(
+                    sessionId = baseline.run.sessionId,
+                    baselineScanId = baseline.run.id,
+                    comparisonScanId = current.run.id,
+                    beforeIds = unidentifiedOld.map { it.id },
+                    afterIds = unidentifiedNew.map { it.id },
+                    comparedAtEpochMillis = comparedAtEpochMillis,
+                    explanation = msg
+                )
+            }
+
+            val oldUnique = oldByIdentity.filterValues { it.size == 1 }.mapValues { it.value.single() }
+            val newUnique = newByIdentity.filterValues { it.size == 1 }.mapValues { it.value.single() }
+            val prevMapForTarget = prevByTargetAndKey[targetId].orEmpty()
+
+            // B7.6: Matched files across baseline & current -> check content & metadata modifications
+            val sharedKeys = oldUnique.keys intersect newUnique.keys
+            for (key in sharedKeys) {
+                val before = oldUnique.getValue(key)
+                val after = newUnique.getValue(key)
+                val prevItem = prevMapForTarget[key]
+                detectModification(
+                    targetId = targetId,
+                    targetName = targetName,
+                    before = before,
+                    after = after,
+                    previousItem = prevItem
+                )?.let { mod ->
+                    modifications += mod
+                    if (mod.kind == ModificationKind.ACCESS_OR_HASH_DEGRADED) {
+                        repoFindings += unavailableFinding(
+                            sessionId = baseline.run.sessionId,
+                            baselineScanId = baseline.run.id,
+                            comparisonScanId = current.run.id,
+                            beforeIds = listOf(before.id),
+                            afterIds = listOf(after.id),
+                            comparedAtEpochMillis = comparedAtEpochMillis,
+                            explanation = mod.explanation
+                        )
+                    } else {
+                        repoFindings += inferredFinding(
+                            sessionId = baseline.run.sessionId,
+                            type = FileChangeType.MODIFIED,
+                            baselineScanId = baseline.run.id,
+                            comparisonScanId = current.run.id,
+                            beforeIds = listOf(before.id),
+                            afterIds = listOf(after.id),
+                            comparedAtEpochMillis = comparedAtEpochMillis,
+                            explanation = mod.explanation
+                        )
+                    }
+                }
+            }
+
+            // Collect unmatched items for B7.7 cross-target/same-target move/rename detection,
+            // B7.4 additions, and B7.5 removals.
+            if (oldComplete && newComplete) {
+                (oldUnique.keys - newUnique.keys).forEach { key ->
+                    candidateRemoved += oldUnique.getValue(key)
+                }
+                (newUnique.keys - oldUnique.keys).forEach { key ->
+                    candidateAdded += newUnique.getValue(key)
+                }
+            } else if (newComplete && !oldComplete) {
+                // Baseline target was partial; any items already in newUnique whose identity wasn't in oldUnique
+                // cannot reliably distinguish removal, but new files in a newly accessible target can be surfaced cautiously.
+                (newUnique.keys - oldUnique.keys).forEach { key ->
+                    val item = newUnique.getValue(key)
+                    val prevAbsent = effectivePrevious == null || key !in prevMapForTarget
+                    additions += AdditionFinding(
+                        targetId = targetId,
+                        targetDisplayName = targetName,
+                        item = item,
+                        location = formatLocation(item, targetName),
+                        appearedSincePreviousScan = prevAbsent,
+                        explanation = "Appears in '$targetName' (note: baseline enumeration for this target was partial)."
+                    )
+                }
+            }
+        }
+
+        // B7.7: Match likely renames & moves across ALL completely enumerated targets (both intra-target and cross-target).
+        val likelyMovesOrRenames = detectLikelyMovesAndRenames(
+            removedPool = candidateRemoved,
+            addedPool = candidateAdded,
+            targetNames = targetNames
+        )
+
+        likelyMovesOrRenames.forEach { move ->
+            candidateRemoved.remove(move.beforeItem)
+            candidateAdded.remove(move.afterItem)
+            repoFindings += inferredFinding(
+                sessionId = baseline.run.sessionId,
+                type = FileChangeType.LIKELY_MOVED_OR_RENAMED,
+                baselineScanId = baseline.run.id,
+                comparisonScanId = current.run.id,
+                beforeIds = listOf(move.beforeItem.id),
+                afterIds = listOf(move.afterItem.id),
+                comparedAtEpochMillis = comparedAtEpochMillis,
+                explanation = move.explanation
+            )
+        }
+
+        // B7.5: Remaining removed items after move/rename matching
+        val bothRunsCompleteSelectedScope = baseline.run.isCompleteSelectedScope && current.run.isCompleteSelectedScope
+        candidateRemoved.forEach { item ->
+            val targetName = targetNames[item.targetId] ?: item.targetId
+            val loc = formatLocation(item, targetName)
+            if (item.accessStatus != FileAccessStatus.READABLE ||
+                item.hashStatus != FileHashStatus.SUCCESS ||
+                item.sha256 == null
+            ) {
+                val explanation = "Baseline item '${item.displayName ?: item.id}' was unreadable or unhashed (${item.hashStatus.name}); absence is treated as unavailable rather than a confirmed removal."
+                removals += RemovalOrAccessLossFinding(
+                    targetId = item.targetId,
+                    targetDisplayName = targetName,
+                    priorItem = item,
+                    priorLocation = loc,
+                    classification = RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE,
+                    explanation = explanation
+                )
+                repoFindings += unavailableFinding(
+                    sessionId = baseline.run.sessionId,
+                    baselineScanId = baseline.run.id,
+                    comparisonScanId = current.run.id,
+                    beforeIds = listOf(item.id),
+                    afterIds = emptyList(),
+                    comparedAtEpochMillis = comparedAtEpochMillis,
+                    explanation = explanation
+                )
+            } else {
+                val explanation = "Previously accessible file '${item.displayName ?: item.id}' at '$loc' is no longer present in a completely enumerated target; likely removed."
+                removals += RemovalOrAccessLossFinding(
+                    targetId = item.targetId,
+                    targetDisplayName = targetName,
+                    priorItem = item,
+                    priorLocation = loc,
+                    classification = RemovalClassification.LIKELY_REMOVED,
+                    explanation = explanation
+                )
+                // RoomFileInventoryRepository permits FileChangeType.REMOVED only when both ScanRuns satisfy isCompleteSelectedScope.
+                repoFindings += if (bothRunsCompleteSelectedScope) {
+                    inferredFinding(
+                        sessionId = baseline.run.sessionId,
+                        type = FileChangeType.REMOVED,
+                        baselineScanId = baseline.run.id,
+                        comparisonScanId = current.run.id,
+                        beforeIds = listOf(item.id),
+                        afterIds = emptyList(),
+                        comparedAtEpochMillis = comparedAtEpochMillis,
+                        explanation = explanation
+                    )
+                } else {
+                    unavailableFinding(
+                        sessionId = baseline.run.sessionId,
+                        baselineScanId = baseline.run.id,
+                        comparisonScanId = current.run.id,
+                        beforeIds = listOf(item.id),
+                        afterIds = emptyList(),
+                        comparedAtEpochMillis = comparedAtEpochMillis,
+                        explanation = "$explanation (Stored as UNAVAILABLE in shared repository because another target in the scan was incomplete.)"
+                    )
+                }
+            }
+        }
+
+        // B7.4 + B7.9 + B7.10: Remaining added items after move/rename matching
+        val screenshotOrRecordingFindings = mutableListOf<DetectedMediaArtifactFinding>()
+        val downloadOrApkFindings = mutableListOf<DetectedDownloadOrApkFinding>()
+
+        candidateAdded.forEach { item ->
+            val targetName = targetNames[item.targetId] ?: item.targetId
+            val loc = formatLocation(item, targetName)
+            val key = identityKey(item)
+            val prevMap = prevByTargetAndKey[item.targetId].orEmpty()
+            val appearedSincePrev = effectivePrevious == null || (key != null && key !in prevMap)
+            val timingNote = if (effectivePrevious != null && appearedSincePrev) {
+                "Appeared since previous scan (${effectivePrevious.run.id}) and absent from baseline."
+            } else if (effectivePrevious != null) {
+                "Present since an earlier periodic scan and absent from baseline."
+            } else {
+                "Appeared within monitored scope after the baseline scan."
+            }
+            val baseExplanation = "New file '${item.displayName ?: item.id}' discovered at '$loc'. $timingNote"
+            val addition = AdditionFinding(
+                targetId = item.targetId,
+                targetDisplayName = targetName,
+                item = item,
+                location = loc,
+                appearedSincePreviousScan = appearedSincePrev,
+                explanation = baseExplanation
+            )
+            additions += addition
+
+            val mediaTag = FileArtifactClassifier.classifyMediaArtifact(addition)?.let { detected ->
+                screenshotOrRecordingFindings += detected
+                if (detected.artifactType == MediaArtifactType.SCREENSHOT) "[Screenshot]" else "[Screen Recording]"
+            }
+            val downloadTag = FileArtifactClassifier.classifyDownloadOrApk(addition)?.let { detected ->
+                downloadOrApkFindings += detected
+                if (detected.artifactType == DownloadArtifactType.APK_INSTALLER) "[APK Installer]" else "[Downloaded Document]"
+            }
+            val artifactTags = listOfNotNull(mediaTag, downloadTag).joinToString(" ")
+            val enrichedExplanation = if (artifactTags.isNotBlank()) {
+                "$artifactTags $baseExplanation"
+            } else {
+                baseExplanation
+            }
+
+            repoFindings += inferredFinding(
+                sessionId = baseline.run.sessionId,
+                type = FileChangeType.ADDED,
+                baselineScanId = baseline.run.id,
+                comparisonScanId = current.run.id,
+                beforeIds = emptyList(),
+                afterIds = listOf(item.id),
+                comparedAtEpochMillis = comparedAtEpochMillis,
+                explanation = enrichedExplanation
+            )
+        }
+
+        // B7.11: Preserve item-level unavailable/unreadable states in current scan without treating them as deleted
+        val unavailableItemNotices = buildList {
+            addAll(currentUnavailableItems)
+            removals
+                .filter { it.classification == RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE }
+                .forEach { loss ->
+                    add(
+                        UnavailableItemNotice(
+                            targetId = loss.targetId,
+                            targetDisplayName = loss.targetDisplayName,
+                            item = loss.priorItem,
+                            location = loss.priorLocation,
+                            accessStatus = loss.priorItem.accessStatus,
+                            hashStatus = loss.priorItem.hashStatus,
+                            wasReadableInBaseline = loss.priorItem.accessStatus == FileAccessStatus.READABLE,
+                            explanation = loss.explanation
+                        )
+                    )
+                }
+        }.distinctBy { "${it.targetId}:${it.item.id}" }
+
+        // B7.8: Map scope-wide duplicate groups into FileChangeType.DUPLICATE findings
+        duplicateGroups.forEach { group ->
+            val summaryNames = group.entries.joinToString(", ") { "${it.displayName} (${it.location})" }
+            repoFindings += inferredFinding(
+                sessionId = baseline.run.sessionId,
+                type = FileChangeType.DUPLICATE,
+                baselineScanId = baseline.run.id,
+                comparisonScanId = current.run.id,
+                beforeIds = emptyList(),
+                afterIds = group.entries.map { it.itemId },
+                comparedAtEpochMillis = comparedAtEpochMillis,
+                explanation = "${group.entries.size} files share SHA-256 ${group.sha256.take(12)}...: $summaryNames"
+            )
+        }
+
+        val distinctFindings = repoFindings.distinctBy { it.id }
+        val classificationSummary = ChangeClassificationSummary(
+            observedInventoryItemCount = observedCurrentCount,
+            inferredChangeFindingCount = distinctFindings.count { it.classification == EvidenceClassification.INFERRED },
+            unavailableFindingCount = distinctFindings.count { it.classification == EvidenceClassification.UNAVAILABLE }
+        )
+
+        return FileAuditAnalysisResult(
+            sessionId = baseline.run.sessionId,
+            baselineScanId = baseline.run.id,
+            previousScanId = effectivePrevious?.run?.id,
+            comparisonScanId = current.run.id,
+            comparisonScanType = current.run.type,
+            comparedAtEpochMillis = comparedAtEpochMillis,
+            additions = additions,
+            removals = removals,
+            accessLostNotices = accessLostNotices,
+            modifications = modifications,
+            likelyMovesOrRenames = likelyMovesOrRenames,
+            duplicateGroups = duplicateGroups,
+            unavailableNotes = unavailableNotes.distinct(),
+            repositoryFindings = distinctFindings,
+            screenshotOrRecordingFindings = screenshotOrRecordingFindings,
+            downloadOrApkFindings = downloadOrApkFindings,
+            unavailableItems = unavailableItemNotices,
+            classificationSummary = classificationSummary
+        )
+    }
+
+    private fun collectCurrentUnavailableItems(
+        currentItems: List<FileScanItem>,
+        baselineItems: List<FileScanItem>,
+        targetNames: Map<String, String>
+    ): List<UnavailableItemNotice> {
+        val baselineByKey = baselineItems.mapNotNull { item ->
+            identityKey(item)?.let { key -> (item.targetId to key) to item }
+        }.toMap()
+        return currentItems
+            .filter { it.accessStatus != FileAccessStatus.READABLE || it.hashStatus != FileHashStatus.SUCCESS }
+            .map { item ->
+                val targetName = targetNames[item.targetId] ?: item.targetId
+                val loc = formatLocation(item, targetName)
+                val prior = identityKey(item)?.let { key -> baselineByKey[item.targetId to key] }
+                val priorReadable = prior?.accessStatus == FileAccessStatus.READABLE
+                val reason = item.details ?: "${item.accessStatus.name} / ${item.hashStatus.name}"
+                UnavailableItemNotice(
+                    targetId = item.targetId,
+                    targetDisplayName = targetName,
+                    item = item,
+                    location = loc,
+                    accessStatus = item.accessStatus,
+                    hashStatus = item.hashStatus,
+                    wasReadableInBaseline = priorReadable,
+                    explanation = "Item '${item.displayName ?: item.id}' at '$loc' is ${item.accessStatus.name} (${item.hashStatus.name}): $reason. Preserved as unavailable rather than deleted."
+                )
+            }
+    }
+
+    /**
+     * B7.8 – Identifies all files sharing the same verified SHA-256 hash across the entire
+     * monitored scope (both within a single folder/category and across different targets).
+     */
+    fun detectDuplicates(
+        items: List<FileScanItem>,
+        targetNames: Map<String, String> = emptyMap()
+    ): List<DuplicateFileGroup> {
+        return items
+            .asSequence()
+            .filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+            .groupBy { it.sha256!! }
+            .values
+            .filter { it.size >= 2 }
+            .map { group ->
+                val sortedEntries = group.sortedWith(
+                    compareBy<FileScanItem> { it.targetId }
+                        .thenBy { it.displayName ?: "" }
+                        .thenBy { it.documentUri ?: it.id }
+                ).map { item ->
+                    val targetName = targetNames[item.targetId] ?: item.targetId
+                    DuplicateFileEntry(
+                        itemId = item.id,
+                        targetId = item.targetId,
+                        targetDisplayName = targetName,
+                        displayName = item.displayName ?: item.providerItemId ?: item.id,
+                        location = formatLocation(item, targetName),
+                        documentUri = item.documentUri,
+                        mimeType = item.mimeType,
+                        sizeBytes = item.sizeBytes,
+                        modifiedAtEpochMillis = item.modifiedAtEpochMillis,
+                        scannedAtEpochMillis = item.scannedAtEpochMillis
+                    )
+                }
+                val first = group.first()
+                DuplicateFileGroup(
+                    sha256 = first.sha256!!,
+                    sizeBytes = first.sizeBytes,
+                    mimeType = first.mimeType,
+                    entries = sortedEntries
+                )
+            }
+            .sortedWith(
+                compareByDescending<DuplicateFileGroup> { it.entries.size }
+                    .thenByDescending { it.sizeBytes ?: 0L }
+                    .thenBy { it.sha256 }
+            )
+    }
+
+    private fun detectModification(
+        targetId: String,
+        targetName: String,
+        before: FileScanItem,
+        after: FileScanItem,
+        previousItem: FileScanItem?
+    ): ModificationFinding? {
+        val changedFields = linkedSetOf<ChangedMetadataField>()
+        val bothHashesValid = before.sha256 != null &&
+            after.sha256 != null &&
+            before.hashStatus == FileHashStatus.SUCCESS &&
+            after.hashStatus == FileHashStatus.SUCCESS &&
+            before.accessStatus == FileAccessStatus.READABLE &&
+            after.accessStatus == FileAccessStatus.READABLE
+
+        if (bothHashesValid && before.sha256 != after.sha256) {
+            changedFields += ChangedMetadataField.CONTENT_SHA256
+        }
+        if (before.sizeBytes != after.sizeBytes) {
+            changedFields += ChangedMetadataField.SIZE_BYTES
+        }
+        if (before.modifiedAtEpochMillis != after.modifiedAtEpochMillis) {
+            changedFields += ChangedMetadataField.MODIFIED_TIMESTAMP
+        }
+        if (before.createdAtEpochMillis != after.createdAtEpochMillis) {
+            changedFields += ChangedMetadataField.CREATED_TIMESTAMP
+        }
+        if (before.displayName != after.displayName) {
+            changedFields += ChangedMetadataField.DISPLAY_NAME
+        }
+        if (before.mimeType != after.mimeType) {
+            changedFields += ChangedMetadataField.MIME_TYPE
+        }
+        if (IncrementalScanner.extractIsTrashedHint(before.details) !=
+            IncrementalScanner.extractIsTrashedHint(after.details)
+        ) {
+            changedFields += ChangedMetadataField.TRASHED_STATE
+        }
+        if (before.accessStatus != after.accessStatus) {
+            changedFields += ChangedMetadataField.ACCESS_STATUS
+        }
+
+        val degradedWithoutMetadata = !bothHashesValid && changedFields.isEmpty()
+        if (!bothHashesValid && (before.hashStatus != after.hashStatus || before.accessStatus != after.accessStatus)) {
+            changedFields += ChangedMetadataField.ACCESS_STATUS
+        }
+
+        if (changedFields.isEmpty() && !degradedWithoutMetadata) {
+            return null
+        }
+
+        val kind = when {
+            ChangedMetadataField.CONTENT_SHA256 in changedFields -> ModificationKind.CONTENT_CHANGED
+            changedFields == setOf(ChangedMetadataField.ACCESS_STATUS) || !bothHashesValid &&
+                changedFields.all { it == ChangedMetadataField.ACCESS_STATUS } -> ModificationKind.ACCESS_OR_HASH_DEGRADED
+            else -> ModificationKind.METADATA_ONLY_CHANGED
+        }
+
+        val changedSincePrev = if (previousItem != null) {
+            previousItem.sha256 != after.sha256 ||
+                previousItem.sizeBytes != after.sizeBytes ||
+                previousItem.modifiedAtEpochMillis != after.modifiedAtEpochMillis ||
+                previousItem.displayName != after.displayName ||
+                previousItem.mimeType != after.mimeType ||
+                previousItem.accessStatus != after.accessStatus ||
+                IncrementalScanner.extractIsTrashedHint(previousItem.details) !=
+                IncrementalScanner.extractIsTrashedHint(after.details)
+        } else {
+            true
+        }
+
+        val location = formatLocation(after, targetName)
+        val fieldSummary = changedFields.joinToString(", ") { it.name.lowercase() }
+        val explanation = when (kind) {
+            ModificationKind.CONTENT_CHANGED ->
+                "File '${after.displayName ?: after.id}' at '$location' changed content SHA-256 (changed fields: $fieldSummary)."
+            ModificationKind.METADATA_ONLY_CHANGED ->
+                if (bothHashesValid) {
+                    "File '${after.displayName ?: after.id}' at '$location' kept the same SHA-256 content but metadata changed ($fieldSummary)."
+                } else {
+                    "File '${after.displayName ?: after.id}' at '$location' metadata changed ($fieldSummary); content hash could not be verified."
+                }
+            ModificationKind.ACCESS_OR_HASH_DEGRADED ->
+                "File '${after.displayName ?: after.id}' at '$location' access/hash status changed (${before.hashStatus.name} -> ${after.hashStatus.name}); content comparison is unavailable."
+        }
+
+        return ModificationFinding(
+            targetId = targetId,
+            targetDisplayName = targetName,
+            beforeItem = before,
+            afterItem = after,
+            location = location,
+            kind = kind,
+            changedFields = changedFields,
+            contentVerified = bothHashesValid,
+            changedSincePreviousScan = changedSincePrev,
+            explanation = explanation
+        )
+    }
+
+    private fun detectLikelyMovesAndRenames(
+        removedPool: List<FileScanItem>,
+        addedPool: List<FileScanItem>,
+        targetNames: Map<String, String>
+    ): List<LikelyMoveOrRenameFinding> {
+        val eligibleRemoved = removedPool.filter {
+            it.accessStatus == FileAccessStatus.READABLE &&
+                it.hashStatus == FileHashStatus.SUCCESS &&
+                it.sha256 != null
+        }
+        val eligibleAdded = addedPool.filter {
+            it.accessStatus == FileAccessStatus.READABLE &&
+                it.hashStatus == FileHashStatus.SUCCESS &&
+                it.sha256 != null
+        }
+
+        val removedByHash = eligibleRemoved.groupBy { it.sha256!! }
+        val addedByHash = eligibleAdded.groupBy { it.sha256!! }
+        val matches = mutableListOf<LikelyMoveOrRenameFinding>()
+
+        removedByHash.forEach { (hash, oldGroup) ->
+            val newGroup = addedByHash[hash].orEmpty()
+            // Conservative matching: only pair unique 1-to-1 matching SHA-256 entries with compatible size/MIME
+            // so duplicate copies are never misattributed as single-file moves.
+            if (oldGroup.size == 1 && newGroup.size == 1) {
+                val before = oldGroup.single()
+                val after = newGroup.single()
+                val sizeCompatible = before.sizeBytes == null ||
+                    after.sizeBytes == null ||
+                    before.sizeBytes == after.sizeBytes
+                val mimeCompatible = before.mimeType == null ||
+                    after.mimeType == null ||
+                    before.mimeType.equals(after.mimeType, ignoreCase = true)
+
+                if (sizeCompatible && mimeCompatible) {
+                    val beforeTargetName = targetNames[before.targetId] ?: before.targetId
+                    val afterTargetName = targetNames[after.targetId] ?: after.targetId
+                    val beforeLocation = formatLocation(before, beforeTargetName)
+                    val afterLocation = formatLocation(after, afterTargetName)
+                    val isCrossTarget = before.targetId != after.targetId
+                    val sameName = before.displayName == after.displayName
+                    val beforeParent = parentLocationOf(beforeLocation)
+                    val afterParent = parentLocationOf(afterLocation)
+                    val sameFolder = !isCrossTarget && beforeParent == afterParent
+
+                    val kind = when {
+                        sameFolder && !sameName -> MoveOrRenameKind.LIKELY_RENAMED
+                        sameName && !sameFolder -> MoveOrRenameKind.LIKELY_MOVED
+                        !sameName && !sameFolder -> MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED
+                        else -> MoveOrRenameKind.LIKELY_MOVED
+                    }
+
+                    val explanation = when (kind) {
+                        MoveOrRenameKind.LIKELY_RENAMED ->
+                            "Likely renamed from '${before.displayName ?: before.id}' to '${after.displayName ?: after.id}' in '$afterTargetName' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
+                        MoveOrRenameKind.LIKELY_MOVED ->
+                            "Likely moved from '$beforeLocation' to '$afterLocation' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
+                        MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED ->
+                            "Likely moved and renamed from '$beforeLocation' to '$afterLocation' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
+                    }
+
+                    matches += LikelyMoveOrRenameFinding(
+                        beforeItem = before,
+                        afterItem = after,
+                        beforeTargetName = beforeTargetName,
+                        afterTargetName = afterTargetName,
+                        beforeLocation = beforeLocation,
+                        afterLocation = afterLocation,
+                        kind = kind,
+                        sha256 = hash,
+                        isCrossTarget = isCrossTarget,
+                        explanation = explanation
+                    )
+                }
+            }
+        }
+        return matches
+    }
+
+    private fun identityKey(item: FileScanItem): String? = when {
+        !item.documentUri.isNullOrBlank() -> "uri:${item.documentUri}"
+        !item.providerItemId.isNullOrBlank() -> "provider:${item.providerItemId}"
+        else -> null
+    }
+
+    private fun parentLocationOf(location: String): String {
+        val lastSlash = location.lastIndexOf('/')
+        return if (lastSlash > 0) location.substring(0, lastSlash) else location
+    }
+
+    private fun inferredFinding(
+        sessionId: String,
+        type: FileChangeType,
+        baselineScanId: String,
+        comparisonScanId: String,
+        beforeIds: List<String>,
+        afterIds: List<String>,
+        comparedAtEpochMillis: Long,
+        explanation: String
+    ): FileChangeFinding = FileChangeFinding(
+        id = deterministicId(type, baselineScanId, comparisonScanId, beforeIds, afterIds),
+        sessionId = sessionId,
+        type = type,
+        baselineScanId = baselineScanId,
+        comparisonScanId = comparisonScanId,
+        baselineItemIds = beforeIds,
+        comparisonItemIds = afterIds,
+        classification = EvidenceClassification.INFERRED,
+        explanation = explanation,
+        comparedAtEpochMillis = comparedAtEpochMillis
+    )
+
+    private fun unavailableFinding(
+        sessionId: String,
+        baselineScanId: String,
+        comparisonScanId: String,
+        beforeIds: List<String>,
+        afterIds: List<String>,
+        comparedAtEpochMillis: Long,
+        explanation: String
+    ): FileChangeFinding = FileChangeFinding(
+        id = deterministicId(FileChangeType.UNAVAILABLE, baselineScanId, comparisonScanId, beforeIds, afterIds),
+        sessionId = sessionId,
+        type = FileChangeType.UNAVAILABLE,
+        baselineScanId = baselineScanId,
+        comparisonScanId = comparisonScanId,
+        baselineItemIds = beforeIds,
+        comparisonItemIds = afterIds,
+        classification = EvidenceClassification.UNAVAILABLE,
+        explanation = explanation,
+        comparedAtEpochMillis = comparedAtEpochMillis
+    )
+
+    private fun deterministicId(
+        type: FileChangeType,
+        baselineScanId: String,
+        comparisonScanId: String,
+        beforeIds: List<String>,
+        afterIds: List<String>
+    ): String {
+        val material = listOf(
+            type.name,
+            baselineScanId,
+            comparisonScanId,
+            beforeIds.sorted().joinToString(","),
+            afterIds.sorted().joinToString(",")
+        ).joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(material.toByteArray(Charsets.UTF_8))
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        return "$idPrefix-$digest"
+    }
+
+    companion object {
+        /**
+         * Derives a concise, human-readable location string within the monitored scope
+         * for SAF tree document URIs and MediaStore URIs.
+         */
+        fun formatLocation(item: FileScanItem, targetDisplayName: String): String {
+            val uri = item.documentUri
+            if (!uri.isNullOrBlank()) {
+                val decoded = try {
+                    URLDecoder.decode(uri, "UTF-8")
+                } catch (_: Exception) {
+                    uri
+                }
+                val docMarker = "/document/"
+                val docIdx = decoded.indexOf(docMarker)
+                if (docIdx >= 0) {
+                    val docPart = decoded.substring(docIdx + docMarker.length)
+                    val relative = docPart.substringAfter(':', docPart).trimStart('/')
+                    if (relative.isNotBlank()) {
+                        return "$targetDisplayName/$relative"
+                    }
+                }
+                return "$targetDisplayName (${item.displayName ?: decoded})"
+            }
+            return "$targetDisplayName/${item.displayName ?: item.providerItemId ?: item.id}"
+        }
+    }
+}
