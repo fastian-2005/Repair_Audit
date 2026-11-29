@@ -15,7 +15,10 @@ data class FakeDependencyGraph(
     val capabilities: FakeCapabilityChecker,
     val scanExecutor: FakeFileScanExecutor,
     val reports: FakeReportDataProvider,
-    val monitoring: FakeMonitoringController
+    val monitoring: FakeMonitoringController,
+    val collectorCheckpoints: FakeCollectorCheckpointRepository,
+    val standbyRuns: FakeStandbyRunRepository,
+    val standbySettings: FakeStandbySettingsRepository
 ) {
     companion object {
         fun create(now: () -> Long): FakeDependencyGraph {
@@ -30,8 +33,11 @@ data class FakeDependencyGraph(
             val scanner = FakeFileScanExecutor(inventory, now)
             val reports = FakeReportDataProvider(store, app, inventory, evidence, usb, session)
             val monitoring = FakeMonitoringController(store, mode, session, inventory, scanner, capabilities, evidence, now)
+            val checkpoints = FakeCollectorCheckpointRepository(store)
+            val standbyRuns = FakeStandbyRunRepository(store)
+            val standbySettings = FakeStandbySettingsRepository(store)
             return FakeDependencyGraph(store, session, app, inventory, evidence, usb, mode,
-                capabilities, scanner, reports, monitoring)
+                capabilities, scanner, reports, monitoring, checkpoints, standbyRuns, standbySettings)
         }
     }
 }

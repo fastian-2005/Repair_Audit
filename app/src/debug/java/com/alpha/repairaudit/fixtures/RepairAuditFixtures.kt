@@ -92,7 +92,7 @@ object RepairAuditFixtures {
         hashStatus = hashStatus, accessStatus = access, scannedAtEpochMillis = scannedAt,
         classification = if (hashStatus == FileHashStatus.SUCCESS) EvidenceClassification.OBSERVED else EvidenceClassification.UNAVAILABLE,
         details = if (hashStatus == FileHashStatus.SUCCESS) null else "Synthetic access/hash limitation",
-        providerItemId = id
+        providerItemId = id, relativePath = name
     )
 
     fun scanRun(
@@ -264,4 +264,32 @@ object RepairAuditFixtures {
         MonitoringGap("gap-${sessionId ?: "standby"}", mode, sessionId, CollectorType.USAGE,
             null, null, REFERENCE_TIME, GapReason.PROCESS_RESTART, EvidenceSource.MONITORING_SCHEDULER,
             GapRecoveryState.PENDING, GapIntervalKnowledge.UNKNOWN, "Gap interval unknown; no missing activity inferred.")
+
+    fun collectorCheckpoint(
+        collector: CollectorType = CollectorType.USAGE,
+        scope: RecordScope = RecordScope.Standby,
+        queriedUpToEpochMillis: Long = REFERENCE_TIME,
+        updatedAtEpochMillis: Long = REFERENCE_TIME
+    ) = CollectorCheckpoint(collector, scope, queriedUpToEpochMillis, updatedAtEpochMillis)
+
+    fun standbyRun(
+        id: String = "standby-run-001",
+        outcome: StandbyRunOutcome = StandbyRunOutcome.COMPLETED,
+        startedAtEpochMillis: Long = REFERENCE_TIME,
+        endedAtEpochMillis: Long = startedAtEpochMillis + seconds(1),
+        scheduledAtEpochMillis: Long? = startedAtEpochMillis,
+        windowFromEpochMillis: Long? = startedAtEpochMillis - minutes(StandbyDefaults.DEFAULT_INTERVAL_MINUTES),
+        windowToEpochMillis: Long? = startedAtEpochMillis,
+        eventsCollected: Int = 3,
+        delayMillis: Long? = null,
+        peakMemoryBytes: Long? = null,
+        cpuTimeMillis: Long? = null,
+        details: String? = if (outcome == StandbyRunOutcome.COMPLETED) null else "Synthetic $outcome standby run"
+    ) = StandbyRun(id, scheduledAtEpochMillis, startedAtEpochMillis, endedAtEpochMillis,
+        outcome, windowFromEpochMillis, windowToEpochMillis, eventsCollected, delayMillis,
+        peakMemoryBytes, cpuTimeMillis, details)
+
+    val failedStandbyRun = standbyRun(id = "standby-run-failed", outcome = StandbyRunOutcome.FAILED,
+        windowFromEpochMillis = null, windowToEpochMillis = null, eventsCollected = 0,
+        details = "Synthetic collection failure")
 }

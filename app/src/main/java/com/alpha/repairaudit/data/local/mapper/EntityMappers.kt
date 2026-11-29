@@ -11,6 +11,7 @@ object EntityMappers {
     private fun JSONObject.stringOrNull(key: String): String? = if (!has(key) || isNull(key)) null else getString(key)
     private fun JSONObject.longOrNull(key: String): Long? = if (!has(key) || isNull(key)) null else getLong(key)
     private fun JSONObject.intOrNull(key: String): Int? = if (!has(key) || isNull(key)) null else getInt(key)
+    private fun JSONObject.booleanOrNull(key: String): Boolean? = if (!has(key) || isNull(key)) null else getBoolean(key)
     private inline fun <reified T : Enum<T>> JSONObject.enum(key: String): T = enumValueOf(getString(key))
     private fun <T> JSONArray.values(block: JSONArray.(Int) -> T): List<T> = (0 until length()).map { block(this, it) }
 
@@ -162,19 +163,20 @@ object EntityMappers {
     }
 
     fun FileScanItem.toEntity() = FileScanItemEntity(id, scanRunId, sessionId, targetId, documentUri, displayName, sha256,
-        hashStatus.name, accessStatus.name, scannedAtEpochMillis, fileItemJson(this))
+        hashStatus.name, accessStatus.name, scannedAtEpochMillis, fileItemJson(this), relativePath)
     fun FileScanItemEntity.toModel() = decodeFileItem(payload)
     private fun fileItemJson(v: FileScanItem) = JSONObject().put("id", v.id).put("scan", v.scanRunId).put("session", v.sessionId)
         .put("target", v.targetId).putNullable("name", v.displayName).putNullable("uri", v.documentUri).putNullable("mime", v.mimeType)
         .putNullable("size", v.sizeBytes).putNullable("created", v.createdAtEpochMillis).putNullable("modified", v.modifiedAtEpochMillis)
         .putNullable("hash", v.sha256).put("hashStatus", v.hashStatus.name).put("access", v.accessStatus.name)
         .put("scanned", v.scannedAtEpochMillis).put("mode", v.operatingMode.name).put("belongs", v.belongsToRepairSession)
-        .put("classification", v.classification.name).putNullable("details", v.details).putNullable("providerId", v.providerItemId).toString()
+        .put("classification", v.classification.name).putNullable("details", v.details).putNullable("providerId", v.providerItemId)
+        .putNullable("relativePath", v.relativePath).putNullable("isTrashed", v.isTrashed).toString()
     private fun decodeFileItem(json: String) = JSONObject(json).let { o -> FileScanItem(o.getString("id"), o.getString("scan"),
         o.getString("session"), o.getString("target"), o.stringOrNull("name"), o.stringOrNull("uri"), o.stringOrNull("mime"),
         o.longOrNull("size"), o.longOrNull("created"), o.longOrNull("modified"), o.stringOrNull("hash"), o.enum("hashStatus"),
         o.enum("access"), o.getLong("scanned"), o.enum("mode"), o.getBoolean("belongs"), o.enum("classification"),
-        o.stringOrNull("details"), o.stringOrNull("providerId")) }
+        o.stringOrNull("details"), o.stringOrNull("providerId"), o.stringOrNull("relativePath"), o.booleanOrNull("isTrashed")) }
 
     fun FileChangeFinding.toEntity() = FileChangeFindingEntity(id, sessionId, baselineScanId, comparisonScanId, type.name,
         comparedAtEpochMillis, findingJson(this))
@@ -214,4 +216,33 @@ object EntityMappers {
     private fun exportJson(v: ReportExportMetadata) = JSONObject().put("format", v.format.name)
         .putNullable("destination", v.destinationUri).putNullable("sha256", v.sha256)
         .put("verification", v.verificationStatus.name).putNullable("verifiedAt", v.verifiedAtEpochMillis).toString()
+
+    fun RecordScope.toScopeKey(): String = when (this) {
+        RecordScope.Standby -> "STANDBY"
+        is RecordScope.Session -> "SESSION:$sessionId"
+    }
+
+    fun CollectorCheckpoint.toEntity() = CollectorCheckpointEntity(
+        collector.name, scope.toScopeKey(), (scope as? RecordScope.Session)?.sessionId,
+        queriedUpToEpochMillis, updatedAtEpochMillis)
+
+    fun CollectorCheckpointEntity.toModel(): CollectorCheckpoint {
+        val scope = when {
+            scopeKey == "STANDBY" -> RecordScope.Standby
+            scopeKey.startsWith("SESSION:") -> RecordScope.Session(scopeKey.removePrefix("SESSION:"))
+            else -> throw IllegalArgumentException("Unknown checkpoint scope $scopeKey")
+        }
+        require(sessionId == (scope as? RecordScope.Session)?.sessionId) {
+            "Checkpoint scope and session ownership do not match"
+        }
+        return CollectorCheckpoint(enumValueOf(collector), scope, queriedUpTo, updatedAt)
+    }
+
+    fun StandbyRun.toEntity() = StandbyRunEntity(id, scheduledAtEpochMillis, startedAtEpochMillis,
+        endedAtEpochMillis, outcome.name, windowFromEpochMillis, windowToEpochMillis,
+        eventsCollected, delayMillis, peakMemoryBytes, cpuTimeMillis, details)
+
+    fun StandbyRunEntity.toModel() = StandbyRun(id, scheduledAt, startedAt, endedAt,
+        enumValueOf(outcome), windowFrom, windowTo, eventsCollected, delayMillis,
+        peakMemoryBytes, cpuTimeMillis, details)
 }

@@ -91,8 +91,8 @@ data class ScanRunTargetEntity(val scanRunId: String, val targetId: String, val 
         ForeignKey(entity = ScanRunEntity::class, parentColumns = ["id", "sessionId"], childColumns = ["scanRunId", "sessionId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = ScanRunTargetEntity::class, parentColumns = ["scanRunId", "targetId"], childColumns = ["scanRunId", "targetId"], onDelete = ForeignKey.RESTRICT)
     ],
-    indices = [Index("scanRunId"), Index("sessionId"), Index("targetId"), Index("sha256"), Index("documentUri"), Index(value = ["id", "scanRunId"], unique = true), Index(value = ["sessionId", "targetId", "documentUri"])])
-data class FileScanItemEntity(@PrimaryKey val id: String, val scanRunId: String, val sessionId: String, val targetId: String, val documentUri: String?, val displayName: String?, val sha256: String?, val hashStatus: String, val accessStatus: String, val scannedAt: Long, val payload: String)
+    indices = [Index("scanRunId"), Index("sessionId"), Index("targetId"), Index("sha256"), Index("documentUri"), Index(value = ["id", "scanRunId"], unique = true), Index(value = ["sessionId", "targetId", "documentUri"]), Index(value = ["scanRunId", "targetId", "relativePath"])])
+data class FileScanItemEntity(@PrimaryKey val id: String, val scanRunId: String, val sessionId: String, val targetId: String, val documentUri: String?, val displayName: String?, val sha256: String?, val hashStatus: String, val accessStatus: String, val scannedAt: Long, val payload: String, val relativePath: String? = null)
 
 @Entity(tableName = "file_change_findings",
     foreignKeys = [
@@ -120,3 +120,30 @@ data class ReportSummaryEntity(@PrimaryKey val id: String, val sessionId: String
     foreignKeys = [ForeignKey(entity = ReportSummaryEntity::class, parentColumns = ["id", "sessionId"], childColumns = ["reportId", "sessionId"], onDelete = ForeignKey.RESTRICT)],
     indices = [Index("reportId"), Index("sessionId"), Index(value = ["sessionId", "exportedAt"])])
 data class ReportExportEntity(@PrimaryKey val id: String, val reportId: String, val sessionId: String, val exportedAt: Long, val payload: String)
+
+@Entity(tableName = "collector_checkpoints", primaryKeys = ["collector", "scopeKey"],
+    foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index("sessionId")])
+data class CollectorCheckpointEntity(
+    val collector: String,
+    val scopeKey: String,
+    val sessionId: String?,
+    val queriedUpTo: Long,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "standby_runs", indices = [Index("startedAt")])
+data class StandbyRunEntity(
+    @PrimaryKey val id: String,
+    val scheduledAt: Long?,
+    val startedAt: Long,
+    val endedAt: Long,
+    val outcome: String,
+    val windowFrom: Long?,
+    val windowTo: Long?,
+    val eventsCollected: Int,
+    val delayMillis: Long?,
+    val peakMemoryBytes: Long?,
+    val cpuTimeMillis: Long?,
+    val details: String?
+)

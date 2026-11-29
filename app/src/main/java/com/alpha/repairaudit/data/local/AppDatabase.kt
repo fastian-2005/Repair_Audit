@@ -13,7 +13,8 @@ import com.alpha.repairaudit.data.local.entity.*
         MonitoringHealthEntity::class, MonitoringGapEntity::class, UsbObservationEntity::class,
         EvidenceRecordEntity::class, EvidenceReferenceEntity::class, ScanRunEntity::class,
         ScanRunTargetEntity::class, FileScanItemEntity::class, FileChangeFindingEntity::class,
-        FileChangeFindingItemEntity::class, ReportSummaryEntity::class, ReportExportEntity::class
+        FileChangeFindingItemEntity::class, ReportSummaryEntity::class, ReportExportEntity::class,
+        CollectorCheckpointEntity::class, StandbyRunEntity::class
     ],
     version = 1,
     exportSchema = true
@@ -39,4 +40,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun findingItems(): FileChangeFindingItemDao
     abstract fun reportSummaries(): ReportSummaryDao
     abstract fun reportExports(): ReportExportDao
+    abstract fun collectorCheckpoints(): CollectorCheckpointDao
+    abstract fun standbyRuns(): StandbyRunDao
 }

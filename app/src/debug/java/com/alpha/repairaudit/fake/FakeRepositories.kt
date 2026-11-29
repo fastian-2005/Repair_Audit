@@ -726,3 +726,64 @@ class FakeMonitoringController(
     override fun observeMonitoringGaps(scope: RecordScope) = evidence.observeMonitoringGaps(scope)
 }
 
+private fun checkpointKey(collector: CollectorType, scope: RecordScope): String =
+    collector.name + ":" + when (scope) {
+        RecordScope.Standby -> "STANDBY"
+        is RecordScope.Session -> "SESSION:${scope.sessionId}"
+    }
+
+class FakeCollectorCheckpointRepository(private val store: FakeStore) : CollectorCheckpointRepository {
+    override suspend fun get(collector: CollectorType, scope: RecordScope): CollectorCheckpoint? =
+        store.snapshot().checkpoints[checkpointKey(collector, scope)]
+
+    override fun observe(collector: CollectorType, scope: RecordScope): Flow<CollectorCheckpoint?> =
+        store.state.select { it.checkpoints[checkpointKey(collector, scope)] }
+
+    override suspend fun advance(checkpoint: CollectorCheckpoint): Boolean = store.transaction { old ->
+        val scope = checkpoint.scope
+        if (scope is RecordScope.Session) require(old.sessions.containsKey(scope.sessionId)) {
+            "Unknown session scope ${scope.sessionId}"
+        }
+        val key = checkpointKey(checkpoint.collector, scope)
+        val stored = old.checkpoints[key]
+        if (stored != null && stored.queriedUpToEpochMillis > checkpoint.queriedUpToEpochMillis)
+            old to false
+        else old.copy(checkpoints = old.checkpoints + (key to checkpoint)) to true
+    }
+}
+
+class FakeStandbyRunRepository(private val store: FakeStore) : StandbyRunRepository {
+    override suspend fun saveRun(run: StandbyRun) = store.transaction { old ->
+        val existing = old.standbyRuns[run.id]
+        require(existing == null || existing == run) { "Standby run ID cannot change contents" }
+        old.copy(standbyRuns = old.standbyRuns + (run.id to run)) to Unit
+    }
+
+    private fun FakeState.newestRuns(limit: Int): List<StandbyRun> =
+        standbyRuns.values.sortedByDescending { it.startedAtEpochMillis }.let { runs ->
+            // Match the DAO's SQLite LIMIT semantics, including an unbounded negative limit.
+            if (limit < 0) runs else runs.take(limit)
+        }
+
+    override fun observeRuns(limit: Int): Flow<List<StandbyRun>> = store.state.select { it.newestRuns(limit) }
+    override suspend fun getRuns(limit: Int): List<StandbyRun> = store.snapshot().newestRuns(limit)
+
+    override suspend fun getLatestCompletedRun(): StandbyRun? = store.snapshot().standbyRuns.values
+        .filter { it.outcome == StandbyRunOutcome.COMPLETED }.maxByOrNull { it.startedAtEpochMillis }
+
+    override suspend fun deleteExpiredRuns(nowEpochMillis: Long): Int = store.transaction { old ->
+        val cutoff = RetentionPolicy.standbyCutoffMillis(nowEpochMillis)
+        val ids = old.standbyRuns.values.filter { it.startedAtEpochMillis < cutoff }.map { it.id }.toSet()
+        old.copy(standbyRuns = old.standbyRuns - ids) to ids.size
+    }
+}
+
+class FakeStandbySettingsRepository(private val store: FakeStore) : StandbySettingsRepository {
+    override fun observeIntervalMinutes(): Flow<Long> = store.state.select { it.standbyIntervalMinutes }
+    override suspend fun getIntervalMinutes(): Long = store.snapshot().standbyIntervalMinutes
+    override suspend fun setIntervalMinutes(minutes: Long) {
+        require(minutes >= StandbyDefaults.MIN_INTERVAL_MINUTES)
+        store.update { it.copy(standbyIntervalMinutes = minutes) }
+    }
+}
+

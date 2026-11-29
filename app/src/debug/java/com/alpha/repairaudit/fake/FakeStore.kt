@@ -24,7 +24,10 @@ data class FakeState(
     val devices: Map<String, DeviceObservation> = emptyMap(),
     val permissions: Map<String, PermissionSnapshot> = emptyMap(),
     val summaries: Map<String, ReportSummary> = emptyMap(),
-    val exports: Map<String, ReportExportMetadata> = emptyMap()
+    val exports: Map<String, ReportExportMetadata> = emptyMap(),
+    val checkpoints: Map<String, CollectorCheckpoint> = emptyMap(),
+    val standbyRuns: Map<String, StandbyRun> = emptyMap(),
+    val standbyIntervalMinutes: Long = StandbyDefaults.DEFAULT_INTERVAL_MINUTES
 )
 
 class FakeStore(initial: FakeState = FakeState()) {

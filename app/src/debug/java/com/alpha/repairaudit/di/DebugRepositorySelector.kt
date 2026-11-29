@@ -14,7 +14,10 @@ data class RepositoryDependencies(
     val capabilities: CapabilityChecker,
     val scanExecutor: FileScanExecutor,
     val reports: ReportDataProvider,
-    val monitoring: MonitoringController
+    val monitoring: MonitoringController,
+    val collectorCheckpoints: CollectorCheckpointRepository,
+    val standbyRuns: StandbyRunRepository,
+    val standbySettings: StandbySettingsRepository
 )
 
 data class DebugRepositorySelection(
@@ -39,7 +42,8 @@ object DebugRepositorySelector {
         return DebugRepositorySelection(
             RepositoryDependencies(
                 graph.sessions, graph.appActivity, graph.inventory, graph.evidence, graph.usb,
-                graph.operatingMode, graph.capabilities, graph.scanExecutor, graph.reports, graph.monitoring
+                graph.operatingMode, graph.capabilities, graph.scanExecutor, graph.reports, graph.monitoring,
+                graph.collectorCheckpoints, graph.standbyRuns, graph.standbySettings
             ),
             graph.store
         )

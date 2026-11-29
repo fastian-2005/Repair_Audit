@@ -2,6 +2,7 @@ package com.alpha.repairaudit.data.local.repository
 
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.core.repository.*
+import com.alpha.repairaudit.monitoring.mode.StandbyScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -19,9 +20,18 @@ class DefaultMonitoringController(
     private val capabilities: CapabilityChecker,
     private val evidence: EvidenceRepository,
     private val clock: () -> Long,
-    private val newId: () -> String
+    private val newId: () -> String,
+    private val standbyScheduler: StandbyScheduler,
+    private val standbySettings: StandbySettingsRepository,
+    private val standbyRuns: StandbyRunRepository
 ) : MonitoringController {
     private val mutex = Mutex()
+
+    private suspend fun syncScheduler(state: OperatingModeState) {
+        if (state.mode == OperatingMode.LIGHTWEIGHT_STANDBY)
+            standbyScheduler.schedule(standbySettings.getIntervalMinutes())
+        else standbyScheduler.cancel()
+    }
 
     override suspend fun startLightweightStandby(): MonitoringCommandResult = mutex.withLock {
         val current = modes.getModeState()
@@ -33,10 +43,13 @@ class DefaultMonitoringController(
             return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
                 message = "Operating mode changed concurrently; retry the request.")
         }
-        MonitoringCommandResult.Success(modes.getModeState())
+        val state = modes.getModeState()
+        syncScheduler(state)
+        MonitoringCommandResult.Success(state)
     }
 
     override suspend fun stopLightweightStandby(): MonitoringCommandResult = mutex.withLock {
+        standbyScheduler.cancel()
         modes.setStandbyEnabled(false)
         val current = modes.getModeState()
         if (current.mode == OperatingMode.LIGHTWEIGHT_STANDBY && !modes.updateOperatingMode(
@@ -45,7 +58,9 @@ class DefaultMonitoringController(
                 message = "Operating mode changed concurrently; preference is disabled.")
         }
         // Full Repair mode is deliberately left untouched; only the standby preference changes.
-        MonitoringCommandResult.Success(modes.getModeState())
+        val state = modes.getModeState()
+        syncScheduler(state)
+        MonitoringCommandResult.Success(state)
     }
 
     override suspend fun startFullRepairSession(request: StartRepairSessionRequest): MonitoringCommandResult = mutex.withLock {
@@ -82,6 +97,7 @@ class DefaultMonitoringController(
             return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
                 message = "Operating mode changed concurrently; the provisional session was marked failed.")
         }
+        standbyScheduler.cancel()
 
         val baselineId = "baseline-$sessionId"
         inventory.saveScanRun(ScanRun(baselineId, sessionId, ScanType.BASELINE, ScanStatus.PENDING,
@@ -115,6 +131,13 @@ class DefaultMonitoringController(
             val restoreStandby = configuration.standbyEnabledBeforeSession && modes.isStandbyEnabled()
             modes.updateOperatingMode(OperatingMode.FULL_REPAIR_SESSION, sessionId,
                 if (restoreStandby) OperatingMode.LIGHTWEIGHT_STANDBY else OperatingMode.INACTIVE, null, clock())
+            try {
+                syncScheduler(modes.getModeState())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (syncFailure: Exception) {
+                failure.addSuppressed(syncFailure)
+            }
             throw failure
         }
     }
@@ -209,6 +232,7 @@ class DefaultMonitoringController(
         check(modes.updateOperatingMode(OperatingMode.FULL_REPAIR_SESSION, sessionId, next, null, endedAtEpochMillis)) {
             "Session completed, but operating-mode compare-and-set failed; recovery is required"
         }
+        syncScheduler(modes.getModeState())
         completed
     }
 
@@ -281,22 +305,32 @@ class DefaultMonitoringController(
             }
         } else {
             if (state.mode == OperatingMode.LIGHTWEIGHT_STANDBY) {
-                val standbyGap = MonitoringGap(newId(), OperatingMode.LIGHTWEIGHT_STANDBY, null,
-                    CollectorType.SESSION_CONTROLLER, null, null, now,
-                    when (trigger) {
-                        RecoveryTrigger.BOOT -> GapReason.REBOOT_DETECTED
-                        RecoveryTrigger.PROCESS_RESTART -> GapReason.PROCESS_RESTART
-                        RecoveryTrigger.MANUAL -> GapReason.UNKNOWN
-                    }, EvidenceSource.MONITORING_SCHEDULER, GapRecoveryState.RECOVERED,
-                    GapIntervalKnowledge.UNKNOWN,
-                    "Standby recovery boundary observed; the interruption interval is unknown.")
-                gap = standbyGap
-                evidence.saveMonitoringGap(standbyGap)
-                resultStatus = MonitoringStatus.RECOVERED
+                if (trigger == RecoveryTrigger.BOOT) {
+                    val last = standbyRuns.getRuns(1).firstOrNull()
+                    val standbyGap = if (last != null && last.endedAtEpochMillis <= now) {
+                        MonitoringGap(newId(), OperatingMode.LIGHTWEIGHT_STANDBY, null,
+                            CollectorType.SESSION_CONTROLLER, last.endedAtEpochMillis, now, now,
+                            GapReason.REBOOT_DETECTED, EvidenceSource.MONITORING_SCHEDULER,
+                            GapRecoveryState.RECOVERED, GapIntervalKnowledge.ESTIMATED,
+                            "Device restart observed; the interval since the last standby run is estimated and the powered-off period inside it is unknown. Events the system retained are collected by the next run.")
+                    } else {
+                        MonitoringGap(newId(), OperatingMode.LIGHTWEIGHT_STANDBY, null,
+                            CollectorType.SESSION_CONTROLLER, null, null, now, GapReason.REBOOT_DETECTED,
+                            EvidenceSource.MONITORING_SCHEDULER, GapRecoveryState.RECOVERED,
+                            GapIntervalKnowledge.UNKNOWN,
+                            "Standby recovery boundary observed; the interruption interval is unknown.")
+                    }
+                    gap = standbyGap
+                    evidence.saveMonitoringGap(standbyGap)
+                    resultStatus = MonitoringStatus.RECOVERED
+                } else {
+                    resultStatus = MonitoringStatus.RUNNING
+                }
             } else {
                 resultStatus = MonitoringStatus.NOT_RUNNING
             }
         }
+        syncScheduler(state)
         RecoveryOutcome(trigger, state, resultStatus, now, listOfNotNull(gap?.id),
             "Recovery reconciles persistent mode/session state but never fabricates missed observations.")
     }

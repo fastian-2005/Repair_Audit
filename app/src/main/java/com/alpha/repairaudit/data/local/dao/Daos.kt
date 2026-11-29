@@ -149,3 +149,25 @@ import kotlinx.coroutines.flow.Flow
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(row: ReportExportEntity)
     @Query("SELECT * FROM report_exports WHERE sessionId=:sessionId ORDER BY exportedAt") suspend fun bySession(sessionId: String): List<ReportExportEntity>
 }
+
+@Dao interface CollectorCheckpointDao {
+    @Query("SELECT * FROM collector_checkpoints WHERE collector=:collector AND scopeKey=:scopeKey")
+    suspend fun get(collector: String, scopeKey: String): CollectorCheckpointEntity?
+    @Query("SELECT * FROM collector_checkpoints WHERE collector=:collector AND scopeKey=:scopeKey")
+    fun observe(collector: String, scopeKey: String): Flow<CollectorCheckpointEntity?>
+    @Upsert suspend fun upsert(row: CollectorCheckpointEntity)
+}
+
+@Dao interface StandbyRunDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(row: StandbyRunEntity)
+    @Query("SELECT * FROM standby_runs WHERE id=:id") suspend fun get(id: String): StandbyRunEntity?
+    @Query("SELECT * FROM standby_runs ORDER BY startedAt DESC LIMIT :limit")
+    suspend fun newest(limit: Int): List<StandbyRunEntity>
+    @Query("SELECT * FROM standby_runs ORDER BY startedAt DESC LIMIT :limit")
+    fun observeNewest(limit: Int): Flow<List<StandbyRunEntity>>
+    @Query("SELECT * FROM standby_runs WHERE outcome='COMPLETED' ORDER BY startedAt DESC LIMIT 1")
+    suspend fun latestCompleted(): StandbyRunEntity?
+    @Query("SELECT * FROM standby_runs WHERE startedAt < :cutoff")
+    suspend fun expired(cutoff: Long): List<StandbyRunEntity>
+    @Query("DELETE FROM standby_runs WHERE id IN (:ids)") suspend fun deleteIds(ids: List<String>): Int
+}

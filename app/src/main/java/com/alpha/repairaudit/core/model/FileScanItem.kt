@@ -22,7 +22,11 @@ data class FileScanItem(
     val belongsToRepairSession: Boolean = true,
     val classification: EvidenceClassification,
     val details: String? = null,
-    val providerItemId: String? = null
+    val providerItemId: String? = null,
+    /** Path relative to the target root when the provider exposes it. */
+    val relativePath: String? = null,
+    /** Null = unknown/not exposed by the provider. */
+    val isTrashed: Boolean? = null
 ) {
     init {
         require(listOf(id, scanRunId, sessionId, targetId).all { it.isNotBlank() })
