@@ -4,7 +4,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.alpha.repairaudit.data.local.repository.*
 import com.alpha.repairaudit.core.repository.FileScanExecutor
+import com.alpha.repairaudit.monitoring.background.SessionRunner
+import com.alpha.repairaudit.monitoring.mode.SessionScheduler
 import com.alpha.repairaudit.monitoring.mode.StandbyScheduler
+import com.alpha.repairaudit.platform.device.SessionBaselineCapturer
 
 /** Explicit production wiring; Android collectors and the Member B scanner are injected from their owners. */
 class ProductionDataLayer(
@@ -14,7 +17,10 @@ class ProductionDataLayer(
     capabilityProbe: CapabilityProbe,
     clock: () -> Long,
     idFactory: () -> String,
-    standbyScheduler: StandbyScheduler
+    standbyScheduler: StandbyScheduler,
+    sessionScheduler: SessionScheduler,
+    baselineCapturer: SessionBaselineCapturer,
+    sessionRunner: SessionRunner
 ) {
     val sessions = RoomSessionRepository(database)
     val appActivity = RoomAppActivityRepository(database)
@@ -30,5 +36,6 @@ class ProductionDataLayer(
     val scanExecutor: FileScanExecutor = fileScanExecutor
     val monitoring = DefaultMonitoringController(operatingMode, sessions, fileInventory,
         scanExecutor, capabilities, evidence, clock, idFactory,
-        standbyScheduler, standbySettings, standbyRuns)
+        standbyScheduler, standbySettings, standbyRuns,
+        sessionScheduler, baselineCapturer, sessionRunner)
 }

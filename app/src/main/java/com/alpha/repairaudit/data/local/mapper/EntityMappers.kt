@@ -38,10 +38,10 @@ object EntityMappers {
 
     fun SessionEntity.toModel(): RepairSession = RepairSession(id, enumValueOf(status), createdAt, startedAt, endedAt,
         decodeConfiguration(configurationJson), deviceObservationId, initialPermissionSnapshotId, baselineScanId,
-        finalScanId, reportId, failureReason, finalScanRequestedAt)
+        finalScanId, reportId, failureReason, finalScanRequestedAt, partialBaselineAcceptedAt)
     fun RepairSession.toEntity() = SessionEntity(id, status.name, createdAtEpochMillis, startedAtEpochMillis,
         endedAtEpochMillis, encodeConfiguration(configuration), deviceObservationId, initialPermissionSnapshotId,
-        baselineScanId, finalScanId, reportId, failureReason, finalScanRequestedAtEpochMillis)
+        baselineScanId, finalScanId, reportId, failureReason, finalScanRequestedAtEpochMillis, partialBaselineAcceptedAtEpochMillis)
 
     fun AppActivityEvent.toEntity() = AppActivityEventEntity(id, packageName, operatingMode.name, sessionId,
         eventAtEpochMillis, collectedAtEpochMillis, appActivityJson(this))
@@ -127,6 +127,17 @@ object EntityMappers {
         add(EvidenceReferenceEntity(id, "SOURCE", sourceReference.type.name, sourceReference.id))
         supportingReferences.forEach { add(EvidenceReferenceEntity(id, "SUPPORT", it.type.name, it.id)) }
     }
+    fun ChainEntry.toEntity() = EvidenceChainEntity(
+        sessionId, sequence, evidenceId, previousHash, recordHash, serializationVersion)
+    fun EvidenceChainEntity.toModel() = ChainEntry(
+        sessionId, sequence, evidenceId, previousHash, recordHash, serializationVersion)
+    fun SignedHeadEntity.toModel() = SignedHead(
+        sessionId, headSequence, headHash, entryCount, signatureBase64, keyAlias, algorithm,
+        signedAtEpochMillis)
+    fun BaselineReceipt.toEntity() = BaselineReceiptEntity(
+        sessionId, baselineScanId, inventoryDigest, receiptHash, signatureBase64, keyAlias, issuedAtEpochMillis)
+    fun BaselineReceiptEntity.toModel() = BaselineReceipt(
+        sessionId, baselineScanId, inventoryDigest, receiptHash, signatureBase64, keyAlias, issuedAtEpochMillis)
     private fun refJson(ref: RecordReference) = JSONObject().put("type", ref.type.name).put("id", ref.id)
     private fun evidenceJson(v: EvidenceRecord) = JSONObject().put("id", v.id).putNullable("session", v.sessionId)
         .putNullable("event", v.eventAtEpochMillis).put("collected", v.collectedAtEpochMillis).put("source", v.source.name)

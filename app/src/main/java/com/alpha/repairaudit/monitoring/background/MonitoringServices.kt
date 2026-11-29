@@ -2,11 +2,14 @@ package com.alpha.repairaudit.monitoring.background
 
 import android.content.Context
 import com.alpha.repairaudit.RepairAuditApplication
+import com.alpha.repairaudit.core.analysis.FileComparisonEngine
 import com.alpha.repairaudit.core.model.FileScanRequest
 import com.alpha.repairaudit.core.model.FileScanResult
 import com.alpha.repairaudit.core.repository.FileScanExecutor
 import com.alpha.repairaudit.core.repository.MonitoringController
+import com.alpha.repairaudit.core.repository.SessionCompletion
 import com.alpha.repairaudit.data.local.repository.*
+import com.alpha.repairaudit.security.integrity.KeystoreSigner
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageAccessProbe
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageEventSource
 import com.alpha.repairaudit.monitoring.usage.UsageCollector
@@ -23,8 +26,10 @@ class MonitoringServices private constructor(appContext: Context) {
     private val sessions = RoomSessionRepository(database)
     private val appActivity = RoomAppActivityRepository(database)
     private val inventory = RoomFileInventoryRepository(database)
+    val reports = RoomReportDataProvider(database)
     /** Exposed for the debug diagnostics screen and later steps. */
     val evidence = RoomEvidenceRepository(database)
+    val integrityChain = RoomIntegrityChainRepository(database)
     private val usb = RoomUsbObservationRepository(database)
     private val checkpoints = RoomCollectorCheckpointRepository(database)
     /** Exposed for the debug diagnostics screen and later steps. */
@@ -41,6 +46,8 @@ class MonitoringServices private constructor(appContext: Context) {
     val baselineCapturer = SessionBaselineCapturer(
         sessions, capabilities, AndroidDeviceInfoSource(appContext), clock)
     private val scheduler = WorkManagerStandbyScheduler(appContext)
+    private val sessionScheduler = WorkManagerSessionScheduler(appContext)
+    private val sessionScanGate = SessionScanGate()
     private val collector = UsageCollector(
         AndroidUsageEventSource(appContext), AndroidUsageAccessProbe(appContext),
         appActivity, checkpoints, sessions, evidence, clock, newId)
@@ -53,13 +60,24 @@ class MonitoringServices private constructor(appContext: Context) {
     val standbyRunner = StandbyCollectionRunner(
         operatingMode, standbySettings, collector, standbyRuns, evidence, cleaner, AndroidRunResourceProbe(), clock, newId)
 
-    val controller: MonitoringController = DefaultMonitoringController(
+    private val delegatingScanner = object : FileScanExecutor {
+        override suspend fun execute(request: FileScanRequest): FileScanResult =
+            fileScanExecutor.execute(request)
+    }
+    val sessionRunner = SessionRunner(
+        operatingMode, sessions, inventory, delegatingScanner, collector, evidence,
+        FileComparisonEngine(), sessionScanGate, clock, newId)
+
+    private val defaultController = DefaultMonitoringController(
         operatingMode, sessions, inventory,
-        object : FileScanExecutor {
-            override suspend fun execute(request: FileScanRequest): FileScanResult =
-                fileScanExecutor.execute(request)
-        },
-        capabilities, evidence, clock, newId, scheduler, standbySettings, standbyRuns)
+        delegatingScanner,
+        capabilities, evidence, clock, newId, scheduler, standbySettings, standbyRuns,
+        sessionScheduler, baselineCapturer, sessionRunner)
+    val controller: MonitoringController = defaultController
+    val sessionCompletion: SessionCompletion = SessionCompletionService(
+        operatingMode, sessions, inventory, appActivity, usb, evidence, reports, defaultController, clock)
+    val integrityService = IntegrityService(
+        sessions, inventory, appActivity, usb, evidence, integrityChain, KeystoreSigner(), clock)
 
     companion object {
         private val instances = mutableMapOf<Context, MonitoringServices>()

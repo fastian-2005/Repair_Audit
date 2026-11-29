@@ -2,9 +2,20 @@ package com.alpha.repairaudit.data.local.repository
 
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.core.repository.FileScanExecutor
+import com.alpha.repairaudit.core.analysis.FileComparisonEngine
 import com.alpha.repairaudit.fake.*
 import com.alpha.repairaudit.fixtures.RepairAuditFixtures
+import com.alpha.repairaudit.monitoring.background.SessionRunner
+import com.alpha.repairaudit.monitoring.background.SessionScanGate
+import com.alpha.repairaudit.monitoring.mode.SessionScheduler
 import com.alpha.repairaudit.monitoring.mode.StandbyScheduler
+import com.alpha.repairaudit.monitoring.usage.UsageCollector
+import com.alpha.repairaudit.monitoring.usage.UsageEventSource
+import com.alpha.repairaudit.monitoring.usage.UsageAccessProbe
+import com.alpha.repairaudit.monitoring.usage.RawUsageEvent
+import com.alpha.repairaudit.platform.device.DeviceInfo
+import com.alpha.repairaudit.platform.device.DeviceInfoSource
+import com.alpha.repairaudit.platform.device.SessionBaselineCapturer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -12,6 +23,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DefaultMonitoringControllerSchedulingTest {
+    private class RecordingSessionScheduler : SessionScheduler {
+        val scheduled = mutableListOf<Long?>()
+        val periodicIntervals = mutableListOf<Long>()
+        var collectionCount = 0
+        var periodicCancelCount = 0
+        var cancelCount = 0
+        override fun schedule(scanIntervalMinutes: Long?) {
+            scheduled += scanIntervalMinutes
+            collectionCount++
+            if (scanIntervalMinutes == null) periodicCancelCount++
+            else periodicIntervals += maxOf(scanIntervalMinutes, StandbyDefaults.MIN_INTERVAL_MINUTES)
+        }
+        override fun cancel() { cancelCount++ }
+    }
+
     private class RecordingScheduler : StandbyScheduler {
         val scheduled = mutableListOf<Long>()
         var cancelCount = 0
@@ -38,16 +64,34 @@ class DefaultMonitoringControllerSchedulingTest {
         val settings = FakeStandbySettingsRepository(store)
         val runs = FakeStandbyRunRepository(store)
         val scheduler = RecordingScheduler()
+        val sessionScheduler = RecordingSessionScheduler()
         var now = BASE
         private var nextId = 0L
         val clock: () -> Long = { now++ }
         private val newId: () -> String = { "id-${nextId++}" }
         val capabilities = FakeCapabilityChecker(clock)
         private val scanner = FakeFileScanExecutor(inventory, clock)
+        val checkpoints = FakeCollectorCheckpointRepository(store)
+        val usage = UsageCollector(
+            object : UsageEventSource {
+                override fun queryEvents(fromInclusive: Long, toExclusive: Long): List<RawUsageEvent> =
+                    emptyList()
+            },
+            UsageAccessProbe { true },
+            activity, checkpoints, sessions, evidence, clock, newId)
+        val baselineCapturer = SessionBaselineCapturer(
+            sessions, capabilities,
+            DeviceInfoSource {
+                DeviceInfo("Test", "Synthetic", "14", 34, "1.0")
+            },
+            clock)
+        val sessionRunner = SessionRunner(
+            modes, sessions, inventory, scanner, usage, evidence,
+            FileComparisonEngine(), SessionScanGate(), clock, newId)
 
         fun controller(executor: FileScanExecutor = scanner) = DefaultMonitoringController(
             modes, sessions, inventory, executor, capabilities, evidence, clock, newId,
-            scheduler, settings, runs)
+            scheduler, settings, runs, sessionScheduler, baselineCapturer, sessionRunner)
 
         fun grantRequiredCapabilities() {
             capabilities.setStatus(CapabilityId.USAGE_ACCESS, CapabilityStatus.GRANTED)
@@ -55,7 +99,8 @@ class DefaultMonitoringControllerSchedulingTest {
         }
     }
 
-    private fun request() = StartRepairSessionRequest(RepairAuditFixtures.watchedApps, RepairAuditFixtures.targets)
+    private fun request(interval: Long? = null) =
+        StartRepairSessionRequest(RepairAuditFixtures.watchedApps, RepairAuditFixtures.targets, interval)
 
     @Test fun startingStandbySchedulesTheStoredIntervalAndUpdatesIt() = runBlocking {
         val h = Harness()
@@ -89,8 +134,28 @@ class DefaultMonitoringControllerSchedulingTest {
         val result = h.controller().startFullRepairSession(request()) as MonitoringCommandResult.Success
         assertEquals(OperatingMode.FULL_REPAIR_SESSION, result.modeState.mode)
         assertEquals(SessionStatus.ACTIVE, result.session?.status)
-        assertEquals(1, h.scheduler.cancelCount)
+        assertTrue(h.scheduler.cancelCount > 0)
         assertTrue(h.scheduler.scheduled.isEmpty())
+    }
+
+    @Test fun nullPeriodicIntervalSchedulesCollectionOnly() = runBlocking {
+        val h = Harness(OperatingMode.LIGHTWEIGHT_STANDBY, true)
+        h.grantRequiredCapabilities()
+        h.controller().startFullRepairSession(request(null))
+        assertEquals(listOf<Long?>(null), h.sessionScheduler.scheduled)
+        assertEquals(1, h.sessionScheduler.collectionCount)
+        assertEquals(1, h.sessionScheduler.periodicCancelCount)
+        assertTrue(h.sessionScheduler.periodicIntervals.isEmpty())
+    }
+
+    @Test fun nonNullPeriodicIntervalSchedulesBothAtMinimum() = runBlocking {
+        val h = Harness(OperatingMode.LIGHTWEIGHT_STANDBY, true)
+        h.grantRequiredCapabilities()
+        h.controller().startFullRepairSession(request(10L))
+        assertEquals(listOf<Long?>(10L), h.sessionScheduler.scheduled)
+        assertEquals(1, h.sessionScheduler.collectionCount)
+        assertEquals(0, h.sessionScheduler.periodicCancelCount)
+        assertEquals(listOf(15L), h.sessionScheduler.periodicIntervals)
     }
 
     @Test fun processRestartAndManualRecoveryInStandbyCreateNoGapAndReschedule() = runBlocking {

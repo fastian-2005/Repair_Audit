@@ -8,7 +8,7 @@ data class SessionEntity(
     @PrimaryKey val id: String, val status: String, val createdAt: Long, val startedAt: Long?, val endedAt: Long?,
     val configurationJson: String, val deviceObservationId: String?, val initialPermissionSnapshotId: String?,
     val baselineScanId: String?, val finalScanId: String?, val reportId: String?, val failureReason: String?,
-    val finalScanRequestedAt: Long?
+    val finalScanRequestedAt: Long?, val partialBaselineAcceptedAt: Long? = null
 )
 
 @Entity(tableName = "session_watched_apps", primaryKeys = ["sessionId", "packageName"],
@@ -71,6 +71,44 @@ data class EvidenceRecordEntity(@PrimaryKey val id: String, val sessionId: Strin
     foreignKeys = [ForeignKey(entity = EvidenceRecordEntity::class, parentColumns = ["id"], childColumns = ["evidenceId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("evidenceId"), Index(value = ["referenceType", "referenceId"])])
 data class EvidenceReferenceEntity(val evidenceId: String, val role: String, val referenceType: String, val referenceId: String)
+
+@Entity(tableName = "evidence_chain",
+    primaryKeys = ["sessionId", "sequence"],
+    foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index(value = ["sessionId", "evidenceId"], unique = true)])
+data class EvidenceChainEntity(
+    val sessionId: String,
+    val sequence: Int,
+    val evidenceId: String,
+    val previousHash: String?,
+    val recordHash: String,
+    val serializationVersion: Int
+)
+
+@Entity(tableName = "signed_heads",
+    foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.RESTRICT)])
+data class SignedHeadEntity(
+    @PrimaryKey val sessionId: String,
+    val headSequence: Int,
+    val headHash: String,
+    val entryCount: Int,
+    val signatureBase64: String,
+    val keyAlias: String,
+    val algorithm: String,
+    val signedAtEpochMillis: Long
+)
+
+@Entity(tableName = "baseline_receipts",
+    foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.RESTRICT)])
+data class BaselineReceiptEntity(
+    @PrimaryKey val sessionId: String,
+    val baselineScanId: String,
+    val inventoryDigest: String,
+    val receiptHash: String,
+    val signatureBase64: String?,
+    val keyAlias: String?,
+    val issuedAtEpochMillis: Long
+)
 
 @Entity(tableName = "scan_runs",
     foreignKeys = [ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.RESTRICT)],

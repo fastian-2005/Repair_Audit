@@ -1,5 +1,7 @@
 package com.alpha.repairaudit.fake
 
+import com.alpha.repairaudit.core.analysis.ReportInputs
+import com.alpha.repairaudit.core.analysis.ReportSummaryBuilder
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.core.repository.*
 import kotlinx.coroutines.CancellationException
@@ -103,6 +105,15 @@ class FakeSessionRepository(private val store: FakeStore) : SessionRepository {
             require(updated.createdAtEpochMillis == current.createdAtEpochMillis)
             require(current.startedAtEpochMillis == null || updated.startedAtEpochMillis == current.startedAtEpochMillis)
             require(current.baselineScanId == null || updated.baselineScanId == current.baselineScanId)
+            if (current.partialBaselineAcceptedAtEpochMillis != null) {
+                require(updated.partialBaselineAcceptedAtEpochMillis == current.partialBaselineAcceptedAtEpochMillis) {
+                    "Partial baseline acceptance is immutable"
+                }
+            } else if (updated.partialBaselineAcceptedAtEpochMillis != null) {
+                require(expectedStatus == SessionStatus.PREPARING && updated.status == SessionStatus.READY) {
+                    "Partial baseline acceptance can only be set on PREPARING -> READY"
+                }
+            }
             require(current.deviceObservationId == null || updated.deviceObservationId == current.deviceObservationId)
             require(current.initialPermissionSnapshotId == null || updated.initialPermissionSnapshotId == current.initialPermissionSnapshotId)
             require(current.finalScanId == null || updated.finalScanId == current.finalScanId)
@@ -114,7 +125,10 @@ class FakeSessionRepository(private val store: FakeStore) : SessionRepository {
                 require(baseline.sessionId == sessionId && baseline.type == ScanType.BASELINE)
                 if (updated.status in setOf(SessionStatus.READY, SessionStatus.ACTIVE,
                         SessionStatus.AWAITING_FINAL_SCAN, SessionStatus.COMPLETED)) {
-                    require(baseline.isCompleteSelectedScope) { "A partial baseline cannot be silently promoted" }
+                    require(baseline.isCompleteSelectedScope ||
+                        (baseline.status == ScanStatus.PARTIAL && updated.partialBaselineAcceptedAtEpochMillis != null)) {
+                        "An incomplete baseline requires explicit owner acceptance before READY/ACTIVE"
+                    }
                 }
             }
             updated.finalScanId?.let { scanId ->
@@ -504,6 +518,57 @@ class FakeReportDataProvider(
         .filter { it.sessionId == sessionId }.sortedBy { it.exportedAtEpochMillis }
 }
 
+/** Mirrors report completion without scheduling; post-commit failures require monitoring recovery. */
+class FakeSessionCompletion(
+    private val store: FakeStore,
+    private val modes: OperatingModeRepository,
+    private val sessions: SessionRepository,
+    private val inventory: FileInventoryRepository,
+    private val evidence: EvidenceRepository,
+    private val reports: ReportDataProvider,
+    private val now: () -> Long
+) : SessionCompletion {
+    override suspend fun completeSessionWithReport(sessionId: String): MonitoringCommandResult {
+        val mode = modes.getModeState()
+        if (mode.mode != OperatingMode.FULL_REPAIR_SESSION || mode.sessionId != sessionId)
+            return MonitoringCommandResult.Rejected(MonitoringRejectionReason.NO_ACTIVE_FULL_SESSION)
+        val session = sessions.getSession(sessionId)
+        if (session == null || session.status != SessionStatus.AWAITING_FINAL_SCAN)
+            return MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE)
+        val scans = inventory.getScans(sessionId)
+        val finalScan = scans.filter {
+            it.type == ScanType.FINAL && it.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL)
+        }.maxWithOrNull(compareBy<ScanRun> { it.requestedAtEpochMillis }.thenBy { it.id })
+            ?: return MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Final scan has not completed; end the session again to retry.")
+        val existing = reports.getReportSummary(sessionId)
+        val summary = existing ?: run {
+            val scope = RecordScope.Session(sessionId)
+            val inputs = ReportInputs(
+                session = session,
+                finalScan = finalScan,
+                scans = scans,
+                device = session.deviceObservationId?.let { sessions.getDeviceObservation(it) },
+                permissionSnapshots = sessions.getPermissionSnapshots(sessionId),
+                appActivity = FakeAppActivityRepository(store).getEvents(scope),
+                usbObservations = FakeUsbObservationRepository(store).getObservations(scope),
+                findings = inventory.getFindings(sessionId),
+                gaps = evidence.getMonitoringGaps(scope),
+                health = evidence.getMonitoringHealth(scope))
+            ReportSummaryBuilder.build(inputs, now()).also { reports.saveReportSummary(it) }
+        }
+        val endedAt = maxOf(now(), session.finalScanRequestedAtEpochMillis ?: 0L)
+        val completed = sessions.completeSession(
+            sessionId, summary.finalScanId ?: finalScan.id, summary.id, endedAt)
+        val restoreStandby = completed.configuration.standbyEnabledBeforeSession && modes.isStandbyEnabled()
+        val next = if (restoreStandby) OperatingMode.LIGHTWEIGHT_STANDBY else OperatingMode.INACTIVE
+        check(modes.updateOperatingMode(OperatingMode.FULL_REPAIR_SESSION, sessionId, next, null, endedAt)) {
+            "Session completed, but operating-mode compare-and-set failed; recovery is required"
+        }
+        return MonitoringCommandResult.Success(modes.getModeState(), completed)
+    }
+}
+
 /** Debug-only coordinator. It drives a deterministic empty-enumeration scanner, not real device collection. */
 class FakeMonitoringController(
     private val store: FakeStore,
@@ -611,6 +676,69 @@ class FakeMonitoringController(
         if (!sessions.updateSession(sessionId, SessionStatus.READY, active)) return MonitoringCommandResult.Rejected(
             MonitoringRejectionReason.INVALID_SESSION_STATE, message = "Session could not transition to ACTIVE.")
         return MonitoringCommandResult.Success(modes.getModeState(), sessions.getSession(sessionId))
+    }
+
+    override suspend fun acceptPartialBaselineAfterOwnerConfirmation(
+        sessionId: String,
+        ownerConfirmed: Boolean
+    ): MonitoringCommandResult = recoveryMutex.withLock {
+        if (!ownerConfirmed) return@withLock MonitoringCommandResult.Rejected(
+            MonitoringRejectionReason.INVALID_SESSION_STATE,
+            message = "Owner confirmation is required to accept an incomplete baseline.")
+        val mode = modes.getModeState()
+        if (mode.mode != OperatingMode.FULL_REPAIR_SESSION || mode.sessionId != sessionId)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.NO_ACTIVE_FULL_SESSION)
+        val session = sessions.getSession(sessionId)
+        if (session == null || session.status != SessionStatus.PREPARING)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Only an existing PREPARING session can accept an incomplete baseline.")
+        val baseline = inventory.getBaselineScan(sessionId)
+            ?: return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Baseline scan is missing.")
+        if (baseline.status != ScanStatus.PARTIAL)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Baseline scan is not PARTIAL.")
+        if (baseline.targetOutcomes.none { it.status == TargetScanStatus.COMPLETE })
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "No baseline target was fully scanned.")
+
+        val fresh = sessions.getSession(sessionId)
+        if (fresh == null || fresh.status != SessionStatus.PREPARING)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Session changed concurrently before baseline acceptance.")
+        val ready = fresh.copy(status = SessionStatus.READY, baselineScanId = baseline.id,
+            partialBaselineAcceptedAtEpochMillis = now())
+        if (!sessions.updateSession(sessionId, SessionStatus.PREPARING, ready))
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Session changed concurrently while accepting the incomplete baseline.")
+        val freshReady = sessions.getSession(sessionId)
+        if (freshReady == null || freshReady.status != SessionStatus.READY)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Accepted baseline session changed before becoming ACTIVE.")
+        if (!sessions.updateSession(sessionId, SessionStatus.READY, freshReady.copy(status = SessionStatus.ACTIVE)))
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Baseline was accepted, but the session could not transition to ACTIVE.")
+        MonitoringCommandResult.Success(modes.getModeState(), sessions.getSession(sessionId))
+    }
+
+    override suspend fun resumeInterruptedSession(
+        sessionId: String,
+        ownerConfirmed: Boolean
+    ): MonitoringCommandResult = recoveryMutex.withLock {
+        if (!ownerConfirmed) return@withLock MonitoringCommandResult.Rejected(
+            MonitoringRejectionReason.INVALID_SESSION_STATE,
+            message = "Owner confirmation is required to resume an interrupted session.")
+        val mode = modes.getModeState()
+        if (mode.mode != OperatingMode.FULL_REPAIR_SESSION || mode.sessionId != sessionId)
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.NO_ACTIVE_FULL_SESSION)
+        val fresh = sessions.getSession(sessionId)
+        if (fresh == null || fresh.status != SessionStatus.INTERRUPTED || fresh.baselineScanId.isNullOrBlank())
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Only an INTERRUPTED session with a baseline can resume.")
+        if (!sessions.updateSession(sessionId, SessionStatus.INTERRUPTED, fresh.copy(status = SessionStatus.ACTIVE)))
+            return@withLock MonitoringCommandResult.Rejected(MonitoringRejectionReason.INVALID_SESSION_STATE,
+                message = "Session changed concurrently before collection could resume.")
+        MonitoringCommandResult.Success(modes.getModeState(), sessions.getSession(sessionId))
     }
 
     override suspend fun endFullRepairSession(sessionId: String): MonitoringCommandResult {

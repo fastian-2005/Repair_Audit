@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM sessions WHERE status NOT IN ('COMPLETED','FAILED') ORDER BY createdAt DESC LIMIT 1") suspend fun current(): SessionEntity?
     @Query("SELECT * FROM sessions WHERE status NOT IN ('COMPLETED','FAILED') ORDER BY createdAt DESC LIMIT 1") fun observeCurrent(): Flow<SessionEntity?>
     @Query("SELECT COUNT(*) FROM sessions WHERE status NOT IN ('COMPLETED','FAILED')") suspend fun countNonTerminal(): Int
-    @Query("UPDATE sessions SET status=:status, startedAt=:startedAt, endedAt=:endedAt, baselineScanId=:baselineScanId, finalScanId=:finalScanId, reportId=:reportId, failureReason=:failureReason, finalScanRequestedAt=:finalScanRequestedAt, deviceObservationId=:deviceObservationId, initialPermissionSnapshotId=:permissionSnapshotId WHERE id=:id AND status=:expected")
-    suspend fun compareAndSet(id: String, expected: String, status: String, startedAt: Long?, endedAt: Long?, baselineScanId: String?, finalScanId: String?, reportId: String?, failureReason: String?, finalScanRequestedAt: Long?, deviceObservationId: String?, permissionSnapshotId: String?): Int
+    @Query("UPDATE sessions SET status=:status, startedAt=:startedAt, endedAt=:endedAt, baselineScanId=:baselineScanId, finalScanId=:finalScanId, reportId=:reportId, failureReason=:failureReason, finalScanRequestedAt=:finalScanRequestedAt, deviceObservationId=:deviceObservationId, initialPermissionSnapshotId=:permissionSnapshotId, partialBaselineAcceptedAt=:partialBaselineAcceptedAt WHERE id=:id AND status=:expected")
+    suspend fun compareAndSet(id: String, expected: String, status: String, startedAt: Long?, endedAt: Long?, baselineScanId: String?, finalScanId: String?, reportId: String?, failureReason: String?, finalScanRequestedAt: Long?, deviceObservationId: String?, permissionSnapshotId: String?, partialBaselineAcceptedAt: Long?): Int
     @Query("UPDATE sessions SET deviceObservationId=:observationId WHERE id=:sessionId") suspend fun setDeviceObservation(sessionId: String, observationId: String): Int
     @Query("UPDATE sessions SET initialPermissionSnapshotId=:snapshotId WHERE id=:sessionId") suspend fun setInitialPermissionSnapshot(sessionId: String, snapshotId: String): Int
 }
@@ -107,6 +107,19 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM evidence_references WHERE evidenceId=:id") suspend fun forEvidence(id: String): List<EvidenceReferenceEntity>
     @Query("SELECT evidenceId FROM evidence_references WHERE referenceType=:type AND referenceId=:id") suspend fun evidenceByReference(type: String, id: String): List<String>
     @Query("DELETE FROM evidence_references WHERE evidenceId IN (:ids)") suspend fun deleteForEvidence(ids: List<String>): Int
+}
+@Dao interface IntegrityChainDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAll(rows: List<EvidenceChainEntity>)
+    @Query("SELECT * FROM evidence_chain WHERE sessionId=:sessionId ORDER BY sequence")
+    suspend fun bySession(sessionId: String): List<EvidenceChainEntity>
+    @Query("SELECT * FROM evidence_chain WHERE sessionId=:sessionId ORDER BY sequence DESC LIMIT 1")
+    suspend fun head(sessionId: String): EvidenceChainEntity?
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertSignedHead(row: SignedHeadEntity)
+    @Query("SELECT * FROM signed_heads WHERE sessionId=:sessionId")
+    suspend fun signedHead(sessionId: String): SignedHeadEntity?
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertBaselineReceipt(row: BaselineReceiptEntity)
+    @Query("SELECT * FROM baseline_receipts WHERE sessionId=:sessionId")
+    suspend fun baselineReceipt(sessionId: String): BaselineReceiptEntity?
 }
 @Dao interface ScanRunDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(row: ScanRunEntity)

@@ -42,3 +42,47 @@ MEDIASTORE_FILES is unsupported in V1 and reported as UNSUPPORTED; the enum valu
 SessionBaselineCapturer saves the device observation and initial permission snapshot idempotently. The controller does not call it yet (Step 5). Package labels remain unresolved: no <queries> (decision N4 still open).
 ## D-019 USB diagnostics
 USB_STATE is a hidden broadcast, registered dynamically only, delivery device-dependent. Observations carry no event time and sticky initial values are marked. The debug-only RA Diagnostics screen keeps USB observations in memory only and never claims a file transfer.
+
+## D-020 Full-session scheduling
+Full-session work uses two unique periodic WorkManager jobs ("session-collection" every 15 minutes, "session-periodic-scan" every max(configured, 15) minutes). No foreground service in V1. The scheduler mirrors the mode and the ACTIVE session status; INTERRUPTED, AWAITING_FINAL_SCAN and every non-FULL mode cancel the session jobs. WorkManager timing is best-effort and not verified on a device.
+
+## D-021 Collection catch-up
+Because UsageStats events are retained by the system for a limited time (not verified on devices), the end-of-session flow runs one catch-up collection before the final scan. Missed worker runs do not by themselves create a gap record.
+
+## D-022 Final scan retry
+endFullRepairSession no longer holds the controller lock during the final scan. A failed or killed final scan leaves the session AWAITING_FINAL_SCAN with an INTERRUPTED FILE_SCAN health record; the owner retries by calling endFullRepairSession again. recover() never starts a scan. The scanner must be idempotent by scan run id.
+
+## D-023 Comparison trigger
+SessionRunner compares every terminal PERIODIC/FINAL scan with the baseline and saves findings (deterministic ids). Findings are OBSERVED/INFERRED per FileComparisonEngine; REMOVED is never produced from incomplete scans.
+
+## D-024 Deferred to Step 5b
+Partial-baseline acceptance (needs a contract change and Member B agreement), owner resume from INTERRUPTED, report summary generation and session completion.
+
+## D-025
+Null periodicScanIntervalMinutes means no periodic scans; only the collection job runs.
+
+## D-026
+Final scan retry: a COMPLETED or PARTIAL final run is reused; a FAILED or CANCELLED final run is replaced by a new final-retry run. Only COMPLETED or PARTIAL scans are compared.
+
+## D-027 Partial baseline
+The owner may accept a PARTIAL baseline (status PARTIAL, at least one target COMPLETE) after explicit confirmation. Stored as RepairSession.partialBaselineAcceptedAtEpochMillis (immutable, set only on PREPARING->READY). Pending Member B review of the new field and the two controller methods.
+## D-028 Resume
+resumeInterruptedSession is owner-initiated; recover() never resumes. Gaps stay as recorded; nothing is reconstructed.
+## D-029 Comparison guard
+ADDED/REMOVED/MODIFIED/MOVED findings are kept only for targets COMPLETE in both runs; DUPLICATE only for targets COMPLETE in the comparison run; UNAVAILABLE findings are always kept; REMOVED is never saved when either run is incomplete. A report built on an accepted partial baseline must be coverage PARTIAL and name the uncovered targets (Step 5c).
+
+## D-030 Report summary
+ReportSummaryBuilder is pure and deterministic. Coverage is complete only when baseline and final scan are both complete and the owner did not accept a partial baseline. fileChangeCount counts final-scan findings (excluding UNAVAILABLE); periodic findings stay in the timeline. evidenceCounts count source records (app activity, USB, final-scan findings), not journal records; the evidence journal is Step 7. Limitations are fixed wording and never attribute actions to a person.
+## D-031 Session completion
+SessionCompletion (new contract, pending Member B review) builds/saves the summary (reused if it exists) and completes the session via finalizeAfterReport. It loads no file items. A failure after the summary is saved but before session completion is committed is recovered by calling it again. Failures after the session is committed as COMPLETED require controller.recover().
+## D-032 Partial-run removals
+While either scan is incomplete, file removals are not reported at all; the report states this. Pending: whether the UI should show an explicit "removals not assessed" notice.
+
+## D-033 Evidence journal
+Evidence journal records are derived only from stored session source records. IDs are deterministic, records are ordered by event time, collection time, and ID, and standby records are excluded from repair-session journals. UsageStats records only foreground app activity; USB observations do not claim file transfer; file findings remain INFERRED.
+
+## D-034 Integrity chain
+Integrity entries are stored in a separate per-session chain table. Serialization is versioned as v1 and uses length-prefixed canonical UTF-8 bytes with fixed field ordering and sorted map keys. Chain entries are append-only and standby cleanup never deletes them. A session is sealed once; evidence created after its first seal is not chained.
+
+## D-035 Local signing limits
+Evidence chain heads are signed with ECDSA P-256 through Android Keystore. Local hashing and signing cannot prevent deletion of the entire store by someone controlling the device. Keystore keys do not survive uninstall or restore. Signature verification requires the device that holds the Keystore key.

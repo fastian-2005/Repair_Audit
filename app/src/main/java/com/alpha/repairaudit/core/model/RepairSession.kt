@@ -31,11 +31,15 @@ data class RepairSession(
     val reportId: String? = null,
     val failureReason: String? = null,
     /** Owner request to stop ongoing collection; not proof of physical return. */
-    val finalScanRequestedAtEpochMillis: Long? = null
+    val finalScanRequestedAtEpochMillis: Long? = null,
+    /** Set only when the owner explicitly accepted a PARTIAL baseline; null otherwise. Immutable once set. */
+    val partialBaselineAcceptedAtEpochMillis: Long? = null
 ) {
     init {
         require(id.isNotBlank())
         require(createdAtEpochMillis >= 0)
+        require(partialBaselineAcceptedAtEpochMillis == null || partialBaselineAcceptedAtEpochMillis >= createdAtEpochMillis)
+        if (partialBaselineAcceptedAtEpochMillis != null) require(!baselineScanId.isNullOrBlank())
         require(startedAtEpochMillis == null || startedAtEpochMillis >= createdAtEpochMillis)
         require(endedAtEpochMillis == null || endedAtEpochMillis >= (startedAtEpochMillis ?: createdAtEpochMillis))
         if (status in setOf(SessionStatus.READY, SessionStatus.ACTIVE, SessionStatus.INTERRUPTED,

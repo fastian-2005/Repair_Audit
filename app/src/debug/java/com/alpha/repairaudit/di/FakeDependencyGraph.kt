@@ -16,6 +16,7 @@ data class FakeDependencyGraph(
     val scanExecutor: FakeFileScanExecutor,
     val reports: FakeReportDataProvider,
     val monitoring: FakeMonitoringController,
+    val sessionCompletion: FakeSessionCompletion,
     val collectorCheckpoints: FakeCollectorCheckpointRepository,
     val standbyRuns: FakeStandbyRunRepository,
     val standbySettings: FakeStandbySettingsRepository
@@ -33,11 +34,12 @@ data class FakeDependencyGraph(
             val scanner = FakeFileScanExecutor(inventory, now)
             val reports = FakeReportDataProvider(store, app, inventory, evidence, usb, session)
             val monitoring = FakeMonitoringController(store, mode, session, inventory, scanner, capabilities, evidence, now)
+            val sessionCompletion = FakeSessionCompletion(store, mode, session, inventory, evidence, reports, now)
             val checkpoints = FakeCollectorCheckpointRepository(store)
             val standbyRuns = FakeStandbyRunRepository(store)
             val standbySettings = FakeStandbySettingsRepository(store)
             return FakeDependencyGraph(store, session, app, inventory, evidence, usb, mode,
-                capabilities, scanner, reports, monitoring, checkpoints, standbyRuns, standbySettings)
+                capabilities, scanner, reports, monitoring, sessionCompletion, checkpoints, standbyRuns, standbySettings)
         }
     }
 }
