@@ -15,6 +15,19 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
         require(comparison.run.type != ScanType.BASELINE) { "Second scan must be PERIODIC, RECOVERY or FINAL" }
         require(baseline.run.targetIds.toSet() == comparison.run.targetIds.toSet()) { "Scans must cover the same selected targets" }
         val sessionId = baseline.run.sessionId
+        if (baseline.run.targetIds.size > 1) {
+            return listOf(
+                unavailable(
+                    sessionId,
+                    baseline.run.id,
+                    comparison.run.id,
+                    baseline.items.map { it.id },
+                    comparison.items.map { it.id },
+                    comparedAtEpochMillis,
+                    "Direct comparison has no persisted target-provider configuration to establish overlap or cross-target identity; findings are withheld."
+                )
+            )
+        }
         val output = mutableListOf<FileChangeFinding>()
 
         baseline.run.targetIds.forEach { targetId ->
@@ -24,7 +37,9 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
             val newItems = comparison.items.filter { it.targetId == targetId }
             val targetComplete = baseline.run.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL) &&
                 comparison.run.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL) &&
-                oldOutcome.status == TargetScanStatus.COMPLETE && newOutcome.status == TargetScanStatus.COMPLETE
+                oldOutcome.status == TargetScanStatus.COMPLETE && newOutcome.status == TargetScanStatus.COMPLETE &&
+                oldOutcome.accessCoverage == TargetAccessCoverage.COMPLETE &&
+                newOutcome.accessCoverage == TargetAccessCoverage.COMPLETE
             if (!targetComplete) {
                 output += unavailable(sessionId, baseline.run.id, comparison.run.id, oldItems.map { it.id },
                     newItems.map { it.id }, comparedAtEpochMillis,
@@ -63,26 +78,31 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
                     output += finding(sessionId, FileChangeType.MODIFIED, baseline.run.id, comparison.run.id,
                         listOf(before.id), listOf(after.id), comparedAtEpochMillis,
                         "SHA-256 differs for the same provider identity; inferred content change.")
+                } else if ((before.relativePath != null && after.relativePath != null &&
+                    before.relativePath != after.relativePath) ||
+                    before.displayName != after.displayName
+                ) {
+                    output += finding(sessionId, FileChangeType.LIKELY_MOVED_OR_RENAMED, baseline.run.id,
+                        comparison.run.id, listOf(before.id), listOf(after.id), comparedAtEpochMillis,
+                        "Same provider identity and SHA-256, but relativePath changed from '${before.relativePath}' to '${after.relativePath}'.")
                 }
             }
 
             val removed = (old.keys - new.keys).map { old.getValue(it) }.toMutableList()
             val added = (new.keys - old.keys).map { new.getValue(it) }.toMutableList()
-            // A move is only a candidate when one removed and one added readable file have the same
-            // successful content digest and compatible size/MIME metadata.
-            val moved = mutableListOf<Pair<FileScanItem, FileScanItem>>()
-            removed.filter { it.accessStatus == FileAccessStatus.READABLE && it.sha256 != null && it.hashStatus == FileHashStatus.SUCCESS }
-                .groupBy { it.sha256 }.forEach { (digest, oldGroup) ->
-                    val newGroup = added.filter { it.accessStatus == FileAccessStatus.READABLE && it.sha256 == digest &&
-                        it.hashStatus == FileHashStatus.SUCCESS && it.sizeBytes == oldGroup.singleOrNull()?.sizeBytes &&
-                        it.mimeType == oldGroup.singleOrNull()?.mimeType }
-                    if (oldGroup.size == 1 && newGroup.size == 1) moved += oldGroup.single() to newGroup.single()
-                }
-            moved.forEach { (before, after) ->
-                output += finding(sessionId, FileChangeType.LIKELY_MOVED_OR_RENAMED, baseline.run.id,
-                    comparison.run.id, listOf(before.id), listOf(after.id), comparedAtEpochMillis,
-                    "Unique matching SHA-256 and file metadata suggest a move/rename; identity is not proven.")
-                removed.remove(before); added.remove(after)
+            val sharedHashes = removed.filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+                .mapNotNull { it.sha256 }
+                .toSet() intersect added.filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+                .mapNotNull { it.sha256 }
+                .toSet()
+            val hashAmbiguousOld = removed.filter { it.sha256 in sharedHashes }
+            val hashAmbiguousNew = added.filter { it.sha256 in sharedHashes }
+            if (hashAmbiguousOld.isNotEmpty() || hashAmbiguousNew.isNotEmpty()) {
+                output += unavailable(sessionId, baseline.run.id, comparison.run.id,
+                    hashAmbiguousOld.map { it.id }, hashAmbiguousNew.map { it.id }, comparedAtEpochMillis,
+                    "Matching SHA-256 across different provider identities cannot prove a move or physical identity; addition/removal claims are withheld.")
+                removed.removeAll(hashAmbiguousOld)
+                added.removeAll(hashAmbiguousNew)
             }
             removed.forEach { item ->
                 if (item.accessStatus != FileAccessStatus.READABLE || item.hashStatus != FileHashStatus.SUCCESS || item.sha256 == null) {
@@ -100,8 +120,32 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
                     "Item appears in the later fully enumerated target and had no matching baseline identity.")
             }
 
+            val crossProviderGroups = newItems
+                .filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+                .groupBy { it.sha256!! }
+                .values
+                .filter { group ->
+                    val media = group.count { it.targetId.startsWith("target-images") ||
+                        it.targetId.startsWith("target-video") ||
+                        it.targetId.startsWith("target-audio") }
+                    val saf = group.size - media
+                    media > 0 && saf > 0
+                }
+            crossProviderGroups.forEach { group ->
+                output += unavailable(sessionId, baseline.run.id, comparison.run.id,
+                    emptyList(), group.map { it.id }, comparedAtEpochMillis,
+                    "Identical SHA-256 appears across SAF and MediaStore targets; cross-provider physical identity is unavailable and was not merged.")
+            }
+
             newItems.filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
-                .groupBy { it.sha256 }.values.filter { it.size > 1 }.forEach { duplicates ->
+                .distinctBy { representationIdentityKey(it) ?: "uri:${it.documentUri ?: it.id}" }
+                .groupBy { it.sha256 }.values.filter { it.size > 1 }.filterNot { duplicates ->
+                    val media = duplicates.count { it.targetId.startsWith("target-images") ||
+                        it.targetId.startsWith("target-video") ||
+                        it.targetId.startsWith("target-audio") }
+                    val saf = duplicates.size - media
+                    media > 0 && saf > 0
+                }.forEach { duplicates ->
                     output += finding(sessionId, FileChangeType.DUPLICATE, baseline.run.id, comparison.run.id,
                         emptyList(), duplicates.map { it.id }, comparedAtEpochMillis,
                         "Multiple selected-scope items have identical SHA-256 content; duplicate content is inferred.")
@@ -111,10 +155,15 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
     }
 
     private fun identityKey(item: FileScanItem): String? = when {
+        !item.providerItemId.isNullOrBlank() -> "provider:${providerAuthority(item)}:${item.providerItemId}"
         !item.documentUri.isNullOrBlank() -> "uri:${item.documentUri}"
-        !item.providerItemId.isNullOrBlank() -> "provider:${item.providerItemId}"
         else -> null
     }
+    private fun providerAuthority(item: FileScanItem): String =
+        item.documentUri?.substringAfter("://")?.substringBefore('/')?.lowercase() ?: "unknown"
+    private fun representationIdentityKey(item: FileScanItem): String? =
+        if (!item.providerItemId.isNullOrBlank()) "provider:${providerAuthority(item)}:${item.providerItemId}"
+        else item.documentUri?.let { "uri:$it" }
     private fun id(type: FileChangeType, baseline: String, comparison: String, before: List<String>, after: List<String>): String {
         val material = listOf(type.name, baseline, comparison, before.sorted().joinToString(","), after.sorted().joinToString(",")).joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray()).take(8)

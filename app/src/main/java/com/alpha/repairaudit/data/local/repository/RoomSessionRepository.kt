@@ -47,9 +47,7 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
                 "Partial baseline acceptance is immutable"
             }
         } else if (updated.partialBaselineAcceptedAtEpochMillis != null) {
-            require(expectedStatus == SessionStatus.PREPARING && updated.status == SessionStatus.READY) {
-                "Partial baseline acceptance can only be set on PREPARING -> READY"
-            }
+            require(false) { "New partial-baseline acceptance is prohibited; retry requires a complete baseline" }
         }
         require(current.deviceObservationId == null || updated.deviceObservationId == current.deviceObservationId)
         require(current.initialPermissionSnapshotId == null || updated.initialPermissionSnapshotId == current.initialPermissionSnapshotId)
@@ -58,19 +56,26 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         updated.deviceObservationId?.let { require(db.devices().get(it)?.sessionId == sessionId) }
         updated.initialPermissionSnapshotId?.let { require(db.permissions().get(it)?.sessionId == sessionId) }
         updated.baselineScanId?.let {
-            val baseline = requireNotNull(db.scanRuns().get(it)) { "Baseline scan reference does not exist" }.toModel()
+            val legacySafTargetIds = current.configuration.scanTargets
+                .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+                .mapTo(mutableSetOf()) { target -> target.id }
+            val baseline = requireNotNull(db.scanRuns().get(it)) { "Baseline scan reference does not exist" }
+                .toModel(legacySafTargetIds)
             require(baseline.sessionId == sessionId && baseline.type == ScanType.BASELINE)
             require(baseline.targetIds.toSet() == current.configuration.scanTargets.map { target -> target.id }.toSet()) {
                 "Baseline scan must use the frozen session targets"
             }
             if (updated.status in setOf(SessionStatus.READY, SessionStatus.ACTIVE, SessionStatus.AWAITING_FINAL_SCAN, SessionStatus.COMPLETED))
-                require(baseline.isCompleteSelectedScope ||
-                    (baseline.status == ScanStatus.PARTIAL && updated.partialBaselineAcceptedAtEpochMillis != null)) {
-                    "An incomplete baseline requires explicit owner acceptance before READY/ACTIVE"
+                require(baseline.isCompleteSelectedScope) {
+                    "A complete baseline is required before monitoring can activate"
                 }
         }
         updated.finalScanId?.let {
-            val final = requireNotNull(db.scanRuns().get(it)) { "Final scan reference does not exist" }.toModel()
+            val legacySafTargetIds = current.configuration.scanTargets
+                .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+                .mapTo(mutableSetOf()) { target -> target.id }
+            val final = requireNotNull(db.scanRuns().get(it)) { "Final scan reference does not exist" }
+                .toModel(legacySafTargetIds)
             require(final.sessionId == sessionId && final.type == ScanType.FINAL)
             require(final.targetIds.toSet() == current.configuration.scanTargets.map { target -> target.id }.toSet()) {
                 "Final scan must use the frozen session targets"
@@ -88,7 +93,11 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         endedAtEpochMillis: Long): RepairSession = db.withTransaction {
         val session = requireNotNull(db.sessions().get(sessionId)?.toModel()) { "Unknown repair session" }
         require(session.status == SessionStatus.AWAITING_FINAL_SCAN)
-        val finalRun = requireNotNull(db.scanRuns().get(finalScanId)) { "Final scan does not exist" }.toModel()
+        val legacySafTargetIds = session.configuration.scanTargets
+            .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+            .mapTo(mutableSetOf()) { target -> target.id }
+        val finalRun = requireNotNull(db.scanRuns().get(finalScanId)) { "Final scan does not exist" }
+            .toModel(legacySafTargetIds)
         require(finalRun.sessionId == sessionId && finalRun.type == ScanType.FINAL)
         require(finalRun.targetIds.toSet() == session.configuration.scanTargets.map { it.id }.toSet())
         require(finalRun.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL))

@@ -87,7 +87,7 @@ class DefaultMonitoringControllerSchedulingTest {
             clock)
         val sessionRunner = SessionRunner(
             modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
 
         fun controller(executor: FileScanExecutor = scanner) = DefaultMonitoringController(
             modes, sessions, inventory, executor, capabilities, evidence, clock, newId,
@@ -218,36 +218,32 @@ class DefaultMonitoringControllerSchedulingTest {
         assertTrue(h.scheduler.scheduled.isEmpty())
     }
 
-    @Test fun baselineFailureRestoresSchedulingAndSuppressesSchedulerFailure() = runBlocking {
+    @Test fun baselineFailureLeavesThePreviousModeAndSchedulesUntouched() = runBlocking {
         val h = Harness(OperatingMode.LIGHTWEIGHT_STANDBY, true)
         h.grantRequiredCapabilities()
-        val baselineFailure = IllegalStateException("Synthetic baseline failure")
-        val syncFailure = IllegalArgumentException("Synthetic scheduler failure")
-        h.scheduler.scheduleFailure = syncFailure
+        val failure = IllegalStateException("Synthetic baseline failure")
         val scanner = object : FileScanExecutor {
-            override suspend fun execute(request: FileScanRequest): FileScanResult { throw baselineFailure }
+            override suspend fun execute(request: FileScanRequest): FileScanResult = throw failure
         }
         try {
             h.controller(scanner).startFullRepairSession(request())
             fail("Expected baseline failure")
         } catch (actual: IllegalStateException) {
-            assertSame(baselineFailure, actual)
-            assertEquals(listOf(syncFailure), actual.suppressed.toList())
+            assertSame(failure, actual)
+            assertTrue(actual.suppressed.isEmpty())
         }
         assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, h.modes.getModeState().mode)
         assertEquals(SessionStatus.FAILED, h.sessions.observeSessions().first().single().status)
-        assertEquals(listOf(30L), h.scheduler.scheduled)
-        assertEquals(1, h.scheduler.cancelCount)
+        assertTrue(h.scheduler.scheduled.isEmpty())
+        assertEquals(0, h.scheduler.cancelCount)
     }
 
-    @Test fun cancellationDuringFailureResynchronizationIsRethrown() = runBlocking {
+    @Test fun baselineCancellationPropagatesWithoutChangingSchedules() = runBlocking {
         val h = Harness(OperatingMode.LIGHTWEIGHT_STANDBY, true)
         h.grantRequiredCapabilities()
-        val cancellation = CancellationException("Cancelled resynchronization")
-        h.scheduler.scheduleFailure = cancellation
+        val cancellation = CancellationException("Cancelled baseline")
         val scanner = object : FileScanExecutor {
-            override suspend fun execute(request: FileScanRequest): FileScanResult =
-                throw IllegalStateException("Synthetic baseline failure")
+            override suspend fun execute(request: FileScanRequest): FileScanResult = throw cancellation
         }
         try {
             h.controller(scanner).startFullRepairSession(request())
@@ -256,6 +252,9 @@ class DefaultMonitoringControllerSchedulingTest {
             assertSame(cancellation, actual)
         }
         assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, h.modes.getModeState().mode)
+        assertEquals(SessionStatus.PREPARING, h.sessions.observeSessions().first().single().status)
+        assertTrue(h.scheduler.scheduled.isEmpty())
+        assertEquals(0, h.scheduler.cancelCount)
     }
 
     @Test fun reportFinalizationRestoresStandbyWithTheCurrentInterval() = runBlocking {

@@ -31,14 +31,16 @@ class Step5bRoomTest {
 
     @After fun tearDown() { db.close() }
 
-    @Test fun acceptanceColumnRoundTripsNullAndAcceptedTimestamp() = runBlocking<Unit> {
+    @Test fun acceptanceColumnRoundTripsNullAndLegacyTimestamp() = runBlocking<Unit> {
         val preparing = createSession()
         assertNull(sessions.getSession(SID)?.partialBaselineAcceptedAtEpochMillis)
         assertNull(db.sessions().get(SID)?.partialBaselineAcceptedAt)
-        val run = saveBaseline()
-        val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id,
-            partialBaselineAcceptedAtEpochMillis = 4L)
-        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, ready))
+        val run = saveBaseline(ScanStatus.COMPLETED)
+        val readyWithoutAcceptance = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id)
+        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, readyWithoutAcceptance))
+        // Simulate an old stored value; new acceptance writes are prohibited by the repository.
+        db.openHelper.writableDatabase.execSQL("UPDATE sessions SET partialBaselineAcceptedAt=4 WHERE id=?", arrayOf(SID))
+        val ready = requireNotNull(sessions.getSession(SID))
         assertEquals(ready, sessions.getSession(SID))
         assertEquals(4L, db.sessions().get(SID)?.partialBaselineAcceptedAt)
         assertTrue(sessions.updateSession(SID, SessionStatus.READY, ready.copy(status = SessionStatus.ACTIVE)))
@@ -47,10 +49,12 @@ class Step5bRoomTest {
 
     @Test fun acceptedTimestampCannotBeChangedOrCleared() = runBlocking<Unit> {
         val preparing = createSession()
-        val run = saveBaseline()
-        val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id,
-            partialBaselineAcceptedAtEpochMillis = 4L)
-        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, ready))
+        val run = saveBaseline(ScanStatus.COMPLETED)
+        val readyWithoutAcceptance = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id)
+        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, readyWithoutAcceptance))
+        // Seed historical metadata directly; production rejects every new acceptance value.
+        db.openHelper.writableDatabase.execSQL("UPDATE sessions SET partialBaselineAcceptedAt=4 WHERE id=?", arrayOf(SID))
+        val ready = requireNotNull(sessions.getSession(SID))
         for (timestamp in listOf(null, 5L)) {
             expectFailure<IllegalArgumentException> {
                 sessions.updateSession(SID, SessionStatus.READY,
@@ -61,14 +65,16 @@ class Step5bRoomTest {
         }
     }
 
-    @Test fun partialBaselinePromotionRequiresExplicitAcceptance() = runBlocking<Unit> {
+    @Test fun partialBaselinePromotionIsRejectedEvenWithAcceptance() = runBlocking<Unit> {
         val preparing = createSession()
         val run = saveBaseline()
         val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id)
         expectFailure<IllegalArgumentException> { sessions.updateSession(SID, SessionStatus.PREPARING, ready) }
         assertEquals(preparing, sessions.getSession(SID))
-        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING,
-            ready.copy(partialBaselineAcceptedAtEpochMillis = 4L)))
+        expectFailure<IllegalArgumentException> {
+            sessions.updateSession(SID, SessionStatus.PREPARING, ready.copy(partialBaselineAcceptedAtEpochMillis = 4L))
+        }
+        assertEquals(preparing, sessions.getSession(SID))
     }
 
     @Test fun firstAcceptanceIsRejectedOutsidePreparingToReady() = runBlocking<Unit> {
@@ -95,10 +101,12 @@ class Step5bRoomTest {
 
     @Test fun completeSessionPreservesTheStoredAcceptanceTimestamp() = runBlocking<Unit> {
         val preparing = createSession()
-        val run = saveBaseline()
-        val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id,
-            partialBaselineAcceptedAtEpochMillis = 4L)
-        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, ready))
+        val run = saveBaseline(ScanStatus.COMPLETED)
+        val readyWithoutAcceptance = preparing.copy(status = SessionStatus.READY, baselineScanId = run.id)
+        assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, readyWithoutAcceptance))
+        // Seed historical metadata directly; production rejects every new acceptance value.
+        db.openHelper.writableDatabase.execSQL("UPDATE sessions SET partialBaselineAcceptedAt=4 WHERE id=?", arrayOf(SID))
+        val ready = requireNotNull(sessions.getSession(SID))
         val active = ready.copy(status = SessionStatus.ACTIVE)
         assertTrue(sessions.updateSession(SID, SessionStatus.READY, active))
         val awaiting = active.copy(status = SessionStatus.AWAITING_FINAL_SCAN, finalScanRequestedAtEpochMillis = 10L)
@@ -107,7 +115,7 @@ class Step5bRoomTest {
             TARGETS.map { it.id }, TARGETS.map { TargetScanOutcome(it.id, TargetScanStatus.COMPLETE, 0, 0) }, 0, 0)
         inventory.saveScanResult(FileScanResult(final, emptyList()))
         val report = ReportSummary("report", SID, 13L, preparing.configuration, run.id, final.id,
-            ReportCoverage.PARTIAL, 0, 0, 0, emptyMap(), listOf("Baseline target B was unavailable."))
+            ReportCoverage.PARTIAL, 0, 0, 0, emptyMap(), listOf("Historical acceptance metadata is retained."))
         db.reportSummaries().insert(report.toEntity())
         val completed = sessions.completeSession(SID, final.id, report.id, 14L)
         assertEquals(SessionStatus.COMPLETED, completed.status)

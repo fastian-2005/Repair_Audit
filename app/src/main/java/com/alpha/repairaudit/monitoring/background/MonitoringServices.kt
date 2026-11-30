@@ -15,6 +15,7 @@ import com.alpha.repairaudit.security.integrity.ChainVerifier
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageAccessProbe
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageEventSource
 import com.alpha.repairaudit.monitoring.usage.UsageCollector
+import com.alpha.repairaudit.monitoring.usb.UsbPowerCollector
 import com.alpha.repairaudit.platform.capability.AndroidPlatformStateReader
 import com.alpha.repairaudit.platform.capability.PlatformCapabilityProbe
 import com.alpha.repairaudit.platform.device.AndroidDeviceInfoSource
@@ -25,26 +26,21 @@ class MonitoringServices private constructor(appContext: Context) {
     private val clock: () -> Long = { System.currentTimeMillis() }
     private val newId: () -> String = { UUID.randomUUID().toString() }
     private val database = (appContext as RepairAuditApplication).container.database
-    private val sessions = RoomSessionRepository(database)
-    private val appActivity = RoomAppActivityRepository(database)
-    private val inventory = RoomFileInventoryRepository(database)
-    val reports = RoomReportDataProvider(database)
-    /** Exposed for the debug diagnostics screen and later steps. */
-    val evidence = RoomEvidenceRepository(database)
+    private val container = (appContext as RepairAuditApplication).container
+    private val layer = container.productionDataLayer
+    private val sessions = layer.sessions
+    private val appActivity = layer.appActivity
+    private val inventory = layer.fileInventory
+    val reports = layer.reports
+    /** Shared with the UI, background jobs and diagnostics. */
+    val evidence = layer.evidence
     val integrityChain = RoomIntegrityChainRepository(database)
-    private val usb = RoomUsbObservationRepository(database)
-    private val checkpoints = RoomCollectorCheckpointRepository(database)
-    /** Exposed for the debug diagnostics screen and later steps. */
-    val standbyRuns = RoomStandbyRunRepository(database)
-    /** Exposed for the debug diagnostics screen and later steps. */
-    val operatingMode = DataStoreOperatingModeRepository(appContext.repairAuditDataStore)
-    /** Exposed for the debug diagnostics screen and later steps. */
-    val standbySettings = DataStoreStandbySettingsRepository(appContext.repairAuditDataStore)
-    /** Exposed for the debug diagnostics screen and later steps. */
-    val capabilities = DefaultCapabilityChecker(clock,
-        PlatformCapabilityProbe(AndroidPlatformStateReader(appContext)) { id ->
-            inventory.getScanTargets().firstOrNull { it.id == id }
-        })
+    private val usb = layer.usbObservations
+    private val checkpoints = layer.collectorCheckpoints
+    val standbyRuns = layer.standbyRuns
+    val operatingMode = layer.operatingMode
+    val standbySettings = layer.standbySettings
+    val capabilities = layer.capabilities
     val baselineCapturer = SessionBaselineCapturer(
         sessions, capabilities, AndroidDeviceInfoSource(appContext), clock)
     private val scheduler = WorkManagerStandbyScheduler(appContext)
@@ -55,12 +51,15 @@ class MonitoringServices private constructor(appContext: Context) {
         appActivity, checkpoints, sessions, evidence, clock, newId)
     private val cleaner = StandbyRetentionCleaner(appActivity, usb, evidence, standbyRuns)
 
-    /** Member B's scanner is installed here at integration (Step 9). */
+    /** The shared SAF/MediaStore scanner; delegation also supports later replacement. */
     @Volatile
-    var fileScanExecutor: FileScanExecutor = UnavailableFileScanExecutor()
+    var fileScanExecutor: FileScanExecutor = layer.scanExecutor
+
+    private val usbCollector = UsbPowerCollector(
+        usb, evidence, UsbPowerCollector.androidSample(appContext), clock, newId)
 
     val standbyRunner = StandbyCollectionRunner(
-        operatingMode, standbySettings, collector, standbyRuns, evidence, cleaner, AndroidRunResourceProbe(), clock, newId)
+        operatingMode, standbySettings, collector, standbyRuns, evidence, cleaner, AndroidRunResourceProbe(), clock, newId, usbCollector::collect)
 
     private val delegatingScanner = object : FileScanExecutor {
         override suspend fun execute(request: FileScanRequest): FileScanResult =
@@ -68,21 +67,22 @@ class MonitoringServices private constructor(appContext: Context) {
     }
     val sessionRunner = SessionRunner(
         operatingMode, sessions, inventory, delegatingScanner, collector, evidence,
-        FileComparisonEngine(), sessionScanGate, clock, newId)
+        com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), sessionScanGate, clock, newId, usbCollector::collect)
 
-    private val defaultController = DefaultMonitoringController(
+    internal val defaultController = DefaultMonitoringController(
         operatingMode, sessions, inventory,
         delegatingScanner,
         capabilities, evidence, clock, newId, scheduler, standbySettings, standbyRuns,
         sessionScheduler, baselineCapturer, sessionRunner)
-    val controller: MonitoringController = defaultController
+    val controller: MonitoringController by lazy { container.monitoringController }
     val sessionCompletion: SessionCompletion = SessionCompletionService(
         operatingMode, sessions, inventory, appActivity, usb, evidence, reports, defaultController, clock)
     val integrityService = IntegrityService(
         sessions, inventory, appActivity, usb, evidence, integrityChain, KeystoreSigner(), clock)
     private val chainVerifier = ChainVerifier(integrityChain, evidence, KeystoreSigner())
-    val sessionFlow: RepairSessionFlow = RepairSessionFlowService(
-        controller, sessionCompletion, integrityService, chainVerifier, sessions)
+    val sessionFlow: RepairSessionFlow by lazy {
+        RepairSessionFlowService(controller, sessionCompletion, integrityService, chainVerifier, sessions)
+    }
 
     companion object {
         private val instances = mutableMapOf<Context, MonitoringServices>()

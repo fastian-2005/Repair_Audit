@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.mapLatest
 class RoomReportDataProvider(private val db: AppDatabase) : ReportDataProvider {
     override suspend fun getReportData(sessionId: String): ReportData? = db.withTransaction {
         val session = db.sessions().get(sessionId)?.toModel() ?: return@withTransaction null
-        val scans = db.scanRuns().bySession(sessionId).map { it.toModel() }
+        val legacySafTargetIds = db.sessionConfig().targets(sessionId)
+            .filter { it.type == ScanTargetType.SAF_FOLDER.name }
+            .mapTo(mutableSetOf()) { it.targetId }
+        val scans = db.scanRuns().bySession(sessionId).map { it.toModel(legacySafTargetIds) }
         val scanIds = scans.map { it.id }.toSet()
         ReportData(session,
             session.deviceObservationId?.let { db.devices().get(it)?.toModel() },

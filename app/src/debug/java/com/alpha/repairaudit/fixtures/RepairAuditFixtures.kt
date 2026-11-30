@@ -102,7 +102,15 @@ object RepairAuditFixtures {
         itemCount: Int,
         hashedCount: Int = itemCount,
         targetIds: List<String> = listOf(TARGET_ID),
-        outcomes: List<TargetScanOutcome> = listOf(TargetScanOutcome(targetIds.first(), TargetScanStatus.COMPLETE, itemCount, hashedCount)),
+        outcomes: List<TargetScanOutcome> = listOf(
+            TargetScanOutcome(
+                targetIds.first(),
+                TargetScanStatus.COMPLETE,
+                itemCount,
+                hashedCount,
+                accessCoverage = TargetAccessCoverage.COMPLETE
+            )
+        ),
         details: String? = null
     ) = ScanRun(id, SESSION_ID, type, status, atOffsetMillis(-hours(1)), atOffsetMillis(-hours(1)) + 1,
         if (status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL, ScanStatus.FAILED, ScanStatus.CANCELLED)) REFERENCE_TIME else null,

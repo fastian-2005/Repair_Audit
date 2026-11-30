@@ -25,8 +25,10 @@ data class FileScanItem(
     val providerItemId: String? = null,
     /** Path relative to the target root when the provider exposes it. */
     val relativePath: String? = null,
-    /** Null = unknown/not exposed by the provider. */
-    val isTrashed: Boolean? = null
+    /** Null means unknown/not exposed by the provider. */
+    val isTrashed: Boolean? = null,
+    /** Provider location retained for file-browser display. */
+    val location: String? = null
 ) {
     init {
         require(listOf(id, scanRunId, sessionId, targetId).all { it.isNotBlank() })

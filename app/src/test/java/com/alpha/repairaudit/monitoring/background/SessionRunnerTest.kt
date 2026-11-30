@@ -86,7 +86,7 @@ class SessionRunnerTest {
                    usageCollector: UsageCollector = usage(),
                    gate: SessionScanGate = SessionScanGate()) =
             SessionRunner(modes, sessions, inventory, executor, usageCollector, evidence,
-                FileComparisonEngine(), gate, clock, newId)
+                com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), gate, clock, newId)
     }
 
     private class ScriptedScanner(

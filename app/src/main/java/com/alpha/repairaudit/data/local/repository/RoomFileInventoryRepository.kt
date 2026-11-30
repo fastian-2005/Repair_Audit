@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class RoomFileInventoryRepository(private val db: AppDatabase) : FileInventoryRepository {
+    private suspend fun legacySafTargetIds(sessionId: String): Set<String> =
+        db.sessionConfig().targets(sessionId)
+            .filter { it.type == ScanTargetType.SAF_FOLDER.name }
+            .mapTo(mutableSetOf()) { it.targetId }
+
+    private suspend fun ScanRunEntity.toModelWithLegacyScope(): ScanRun =
+        toModel(legacySafTargetIds(sessionId))
+
     override fun observeScanTargets(): Flow<List<ScanTarget>> = db.selectedScanTargets().observeAll().map { rows -> rows.map {
         ScanTarget(it.id, enumValueOf(it.type), it.displayName, it.uri)
     } }
@@ -34,7 +42,7 @@ class RoomFileInventoryRepository(private val db: AppDatabase) : FileInventoryRe
         require(run.status in setOf(ScanStatus.PENDING, ScanStatus.RUNNING))
         val existing = db.scanRuns().get(run.id)
         if (existing == null) db.scanRuns().insert(run.toEntity()) else {
-            val prior = existing.toModel()
+            val prior = existing.toModelWithLegacyScope()
             require(prior.sessionId == run.sessionId && prior.type == run.type && prior.targetIds == run.targetIds &&
                 prior.requestedAtEpochMillis == run.requestedAtEpochMillis)
             require(prior == run || (prior.status == ScanStatus.PENDING && run.status == ScanStatus.RUNNING))
@@ -50,7 +58,7 @@ class RoomFileInventoryRepository(private val db: AppDatabase) : FileInventoryRe
         }
         val existing = db.scanRuns().get(run.id)
         if (existing != null) {
-            val prior = existing.toModel()
+            val prior = existing.toModelWithLegacyScope()
             require(prior.sessionId == run.sessionId && prior.type == run.type && prior.targetIds == run.targetIds &&
                 prior.requestedAtEpochMillis == run.requestedAtEpochMillis)
             if (prior.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL, ScanStatus.FAILED, ScanStatus.CANCELLED)) {
@@ -72,15 +80,22 @@ class RoomFileInventoryRepository(private val db: AppDatabase) : FileInventoryRe
         result.items.chunked(500).forEach { batch -> db.fileItems().insertAll(batch.map { it.toEntity() }) }
     }
 
-    override suspend fun getScanRun(scanRunId: String) = db.scanRuns().get(scanRunId)?.toModel()
+    override suspend fun getScanRun(scanRunId: String): ScanRun? =
+        db.scanRuns().get(scanRunId)?.toModelWithLegacyScope()
     override suspend fun getScanResult(scanRunId: String): FileScanResult? {
-        val run = db.scanRuns().get(scanRunId)?.toModel() ?: return null
+        val run = db.scanRuns().get(scanRunId)?.toModelWithLegacyScope() ?: return null
         if (run.status !in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL, ScanStatus.FAILED, ScanStatus.CANCELLED)) return null
         return FileScanResult(run, getFileItems(scanRunId))
     }
-    override suspend fun getBaselineScan(sessionId: String) = db.scanRuns().baseline(sessionId)?.toModel()
-    override suspend fun getScans(sessionId: String) = db.scanRuns().bySession(sessionId).map { it.toModel() }
-    override fun observeScans(sessionId: String): Flow<List<ScanRun>> = db.scanRuns().observeBySession(sessionId).map { rows -> rows.map { it.toModel() } }
+    override suspend fun getBaselineScan(sessionId: String): ScanRun? =
+        db.scanRuns().baseline(sessionId)?.toModelWithLegacyScope()
+    override suspend fun getScans(sessionId: String): List<ScanRun> =
+        db.scanRuns().bySession(sessionId).map { it.toModelWithLegacyScope() }
+    override fun observeScans(sessionId: String): Flow<List<ScanRun>> =
+        db.scanRuns().observeBySession(sessionId).map { rows ->
+            val legacySafIds = legacySafTargetIds(sessionId)
+            rows.map { it.toModel(legacySafIds) }
+        }
     private suspend fun loadItemsByRun(scanRunId: String): List<FileScanItem> = buildList {
         var after: String? = null
         while (true) {
@@ -107,8 +122,10 @@ class RoomFileInventoryRepository(private val db: AppDatabase) : FileInventoryRe
     override suspend fun saveFindings(findings: List<FileChangeFinding>) = db.withTransaction {
         findings.forEach { finding ->
             require(db.sessions().get(finding.sessionId) != null)
-            val baseline = requireNotNull(db.scanRuns().get(finding.baselineScanId)) { "Baseline scan missing" }.toModel()
-            val comparison = requireNotNull(db.scanRuns().get(finding.comparisonScanId)) { "Comparison scan missing" }.toModel()
+            val baseline = requireNotNull(db.scanRuns().get(finding.baselineScanId)) { "Baseline scan missing" }
+                .toModelWithLegacyScope()
+            val comparison = requireNotNull(db.scanRuns().get(finding.comparisonScanId)) { "Comparison scan missing" }
+                .toModelWithLegacyScope()
             require(baseline.sessionId == finding.sessionId && comparison.sessionId == finding.sessionId)
             val frozenTargets = requireNotNull(db.sessions().get(finding.sessionId)?.toModel())
                 .configuration.scanTargets.map { it.id }.toSet()

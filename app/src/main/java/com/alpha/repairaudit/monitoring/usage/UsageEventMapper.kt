@@ -13,6 +13,8 @@ object UsageEventMapper {
     const val FOREGROUND_SERVICE_START = 19
     const val FOREGROUND_SERVICE_STOP = 20
     const val ACTIVITY_STOPPED = 23
+    const val DEVICE_SHUTDOWN = 26
+    const val DEVICE_STARTUP = 27
 
     fun map(platformType: Int): AppActivityType? = when (platformType) {
         RESUMED -> AppActivityType.RESUMED
@@ -22,9 +24,10 @@ object UsageEventMapper {
         SCREEN_NON_INTERACTIVE -> AppActivityType.SCREEN_NON_INTERACTIVE
         KEYGUARD_SHOWN -> AppActivityType.KEYGUARD_SHOWN
         KEYGUARD_HIDDEN -> AppActivityType.KEYGUARD_HIDDEN
-        FOREGROUND_SERVICE_START, FOREGROUND_SERVICE_STOP -> AppActivityType.OTHER
+        FOREGROUND_SERVICE_START, FOREGROUND_SERVICE_STOP, DEVICE_SHUTDOWN, DEVICE_STARTUP -> AppActivityType.OTHER
         else -> null
     }
 
-    fun isSystemEvent(platformType: Int): Boolean = platformType in SCREEN_INTERACTIVE..KEYGUARD_HIDDEN
+    fun isSystemEvent(platformType: Int): Boolean = platformType in SCREEN_INTERACTIVE..KEYGUARD_HIDDEN ||
+        platformType == DEVICE_SHUTDOWN || platformType == DEVICE_STARTUP
 }

@@ -41,7 +41,7 @@ class SessionRunnerPartialTest {
             listOf(item("final-b", "final", B, "b", "b")))
         val h = Harness(baseline)
         h.inventory.saveScanResult(final)
-        val expected = FileComparisonEngine().compare(baseline, final, requireNotNull(final.run.endedAtEpochMillis))
+        val expected = com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine().analyze(TARGETS, baseline, final, comparedAtEpochMillis = requireNotNull(final.run.endedAtEpochMillis)).repositoryFindings
             .filter { it.type == FileChangeType.UNAVAILABLE }
         h.runner.compareAndSave(h.session(), final)
         val actual = h.inventory.getFindings(SID).filter { it.type == FileChangeType.UNAVAILABLE }
@@ -68,17 +68,17 @@ class SessionRunnerPartialTest {
     @Test fun completeRunsKeepAllExistingComparisonFindingsAndDeterministicIds() = runBlocking<Unit> {
         val baseline = scan("baseline", ScanType.BASELINE, ScanStatus.COMPLETED, setOf(A, B), listOf(
             item("base-modified", "baseline", A, "same-id", "before"),
-            item("base-moved", "baseline", A, "old-name", "moved-content"),
+            item("base-moved", "baseline", A, "stable-moved", "moved-content").copy(displayName = "old-name.txt"),
             item("base-removed", "baseline", B, "removed", "removed-content")))
         val final = scan("final", ScanType.FINAL, ScanStatus.COMPLETED, setOf(A, B), listOf(
             item("final-modified", "final", A, "same-id", "after"),
-            item("final-moved", "final", A, "new-name", "moved-content"),
+            item("final-moved", "final", A, "stable-moved", "moved-content").copy(displayName = "new-name.txt"),
             item("final-added", "final", B, "new", "new-content"),
             item("duplicate-1", "final", B, "duplicate-1", "duplicate-content"),
             item("duplicate-2", "final", B, "duplicate-2", "duplicate-content")))
         val h = Harness(baseline)
         h.inventory.saveScanResult(final)
-        val expected = FileComparisonEngine().compare(baseline, final, requireNotNull(final.run.endedAtEpochMillis))
+        val expected = com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine().analyze(TARGETS, baseline, final, comparedAtEpochMillis = requireNotNull(final.run.endedAtEpochMillis)).repositoryFindings
         assertEquals(setOf(FileChangeType.ADDED, FileChangeType.REMOVED, FileChangeType.MODIFIED,
             FileChangeType.LIKELY_MOVED_OR_RENAMED, FileChangeType.DUPLICATE), expected.map { it.type }.toSet())
         assertEquals(expected.size, h.runner.compareAndSave(h.session(), final))
@@ -100,6 +100,17 @@ class SessionRunnerPartialTest {
         assertTrue(findings.any { it.type == FileChangeType.UNAVAILABLE })
     }
 
+    @Test fun legacyPartialBaselineCannotRunCollectionOrPeriodicScans() = runBlocking<Unit> {
+        val baseline = scan("baseline", ScanType.BASELINE, ScanStatus.PARTIAL, setOf(A), emptyList())
+        val h = Harness(baseline)
+        val legacy = h.session().copy(status = SessionStatus.ACTIVE)
+        h.store.update { it.copy(sessions = it.sessions + (SID to legacy)) }
+        assertEquals(SessionRunOutcome.Skipped("complete baseline required"), h.runner.collectOnce())
+        assertEquals(SessionRunOutcome.Skipped("complete baseline required"), h.runner.periodicScanOnce())
+        assertEquals(listOf(baseline.run), h.inventory.getScans(SID))
+        assertTrue(h.inventory.getFindings(SID).isEmpty())
+    }
+
     private class Harness(baseline: FileScanResult) {
         val store = FakeStore(FakeState(modeState = OperatingModeState(OperatingMode.FULL_REPAIR_SESSION, SID, BASE)))
         private val modes = FakeOperatingModeRepository(store)
@@ -116,7 +127,7 @@ class SessionRunnerPartialTest {
         }, UsageAccessProbe { true }, FakeAppActivityRepository(store), FakeCollectorCheckpointRepository(store),
             sessions, evidence, clock, newId)
         val runner = SessionRunner(modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
 
         init {
             runBlocking {
@@ -125,10 +136,14 @@ class SessionRunnerPartialTest {
                 sessions.createSession(preparing)
                 inventory.replaceScanTargets(TARGETS)
                 inventory.saveScanResult(baseline)
-                val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = baseline.run.id,
-                    partialBaselineAcceptedAtEpochMillis = if (baseline.run.status == ScanStatus.PARTIAL) BASE - 30L else null)
-                assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, ready))
-                assertTrue(sessions.updateSession(SID, SessionStatus.READY, ready.copy(status = SessionStatus.ACTIVE)))
+                if (baseline.run.isCompleteSelectedScope) {
+                    val ready = preparing.copy(status = SessionStatus.READY, baselineScanId = baseline.run.id)
+                    assertTrue(sessions.updateSession(SID, SessionStatus.PREPARING, ready))
+                    assertTrue(sessions.updateSession(SID, SessionStatus.READY, ready.copy(status = SessionStatus.ACTIVE)))
+                } else {
+                    // Pure comparison of stored partial evidence never activates monitoring.
+                    store.update { it.copy(sessions = it.sessions + (SID to preparing.copy(baselineScanId = baseline.run.id))) }
+                }
             }
         }
 
@@ -141,8 +156,8 @@ class SessionRunnerPartialTest {
         private const val A = "target-a"
         private const val B = "target-b"
         private val TARGETS = listOf(
-            ScanTarget(A, ScanTargetType.SAF_FOLDER, "A", "content://test/tree/a"),
-            ScanTarget(B, ScanTargetType.SAF_FOLDER, "B", "content://test/tree/b"))
+            ScanTarget(A, ScanTargetType.SAF_FOLDER, "A", "content://com.android.externalstorage.documents/tree/primary%3AA"),
+            ScanTarget(B, ScanTargetType.SAF_FOLDER, "B", "content://com.android.externalstorage.documents/tree/primary%3AB"))
 
         private fun item(id: String, runId: String, targetId: String, identity: String, content: String): FileScanItem =
             Fixtures.fileItem(id, runId, targetId, name = "$identity.txt", hash = Fixtures.sha256(content)).copy(

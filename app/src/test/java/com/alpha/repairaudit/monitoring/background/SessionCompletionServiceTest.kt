@@ -97,17 +97,18 @@ class SessionCompletionServiceTest {
         assertTrue(summary.limitations.contains("Final scan did not fully cover: B."))
     }
 
-    @Test fun acceptedPartialBaselineProducesPartialCoverageAndAcceptanceLimitation() = runBlocking<Unit> {
+    @Test fun partialBaselineCannotReachCompletionThroughOwnerAcceptance() = runBlocking<Unit> {
         val h = Harness(partialBaseline = true)
-        val session = h.startAndEnd()
-        assertNotNull(session.partialBaselineAcceptedAtEpochMillis)
-        h.service().completeSessionWithReport(session.id)
-        val summary = requireNotNull(h.reports.getReportSummary(session.id))
-        assertEquals(ReportCoverage.PARTIAL, summary.coverage)
-        assertTrue(summary.limitations.contains("Baseline did not fully cover: B."))
-        assertTrue(summary.limitations.contains(ACCEPTANCE_LIMITATION))
-        assertEquals(session.partialBaselineAcceptedAtEpochMillis,
-            h.sessions.getSession(session.id)?.partialBaselineAcceptedAtEpochMillis)
+        val preparing = h.controller.startFullRepairSession(
+            StartRepairSessionRequest(Fixtures.watchedApps, TARGETS, null)) as MonitoringCommandResult.Success
+        val session = requireNotNull(preparing.session)
+        assertEquals(SessionStatus.PREPARING, session.status)
+        assertRejected(h.controller.acceptPartialBaselineAfterOwnerConfirmation(session.id, true),
+            MonitoringRejectionReason.INVALID_SESSION_STATE)
+        assertRejected(h.controller.endFullRepairSession(session.id), MonitoringRejectionReason.NO_ACTIVE_FULL_SESSION)
+        assertRejected(h.service().completeSessionWithReport(session.id), MonitoringRejectionReason.NO_ACTIVE_FULL_SESSION)
+        assertNull(h.reports.getReportSummary(session.id))
+        assertNull(h.sessions.getSession(session.id)?.partialBaselineAcceptedAtEpochMillis)
     }
 
     @Test fun finalSelectionUsesRequestedTimeThenIdAndIgnoresNewerFailedRuns() = runBlocking<Unit> {
@@ -357,7 +358,7 @@ class SessionCompletionServiceTest {
             override fun queryEvents(fromInclusive: Long, toExclusive: Long) = emptyList<RawUsageEvent>()
         }, UsageAccessProbe { true }, activity, checkpoints, sessions, evidence, clock, newId)
         private val runner = SessionRunner(modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
         private val baseline = SessionBaselineCapturer(sessions, capabilities,
             DeviceInfoSource { DeviceInfo("Test", "Model", "14", 34, "1.0") }, clock)
         val controller = DefaultMonitoringController(modes, sessions, inventory, scanner, capabilities, evidence,
@@ -373,10 +374,8 @@ class SessionCompletionServiceTest {
             val result = controller.startFullRepairSession(StartRepairSessionRequest(Fixtures.watchedApps, TARGETS, null))
                 as MonitoringCommandResult.Success
             val session = requireNotNull(result.session)
-            return if (session.status == SessionStatus.PREPARING) {
-                requireNotNull((controller.acceptPartialBaselineAfterOwnerConfirmation(session.id, true)
-                    as MonitoringCommandResult.Success).session)
-            } else session
+            check(session.status == SessionStatus.ACTIVE)
+            return session
         }
 
         suspend fun startAndEnd(): RepairSession {

@@ -1,6 +1,6 @@
 package com.alpha.repairaudit.monitoring.background
 
-import com.alpha.repairaudit.core.analysis.FileComparisonEngine
+import com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.core.repository.*
 import com.alpha.repairaudit.monitoring.usage.UsageCollectionResult
@@ -23,10 +23,11 @@ class SessionRunner(
     private val scanner: FileScanExecutor,
     private val usage: UsageCollector,
     private val evidence: EvidenceRepository,
-    private val comparison: FileComparisonEngine,
+    private val comparison: FileChangeDetectionEngine,
     private val gate: SessionScanGate,
     private val clock: () -> Long,
-    private val newId: () -> String
+    private val newId: () -> String,
+    private val collectUsb: suspend (RecordScope) -> Unit = { }
 ) {
     suspend fun collectOnce(): SessionRunOutcome {
         val state = modes.getModeState()
@@ -38,7 +39,9 @@ class SessionRunner(
         if (session.status != SessionStatus.ACTIVE) {
             return SessionRunOutcome.Skipped("session not active")
         }
+        if (!hasCompleteBaseline(session)) return SessionRunOutcome.Skipped("complete baseline required")
         try {
+            collectUsb(RecordScope.Session(session.id))
             return when (val result = usage.collect(RecordScope.Session(session.id))) {
                 is UsageCollectionResult.Collected -> SessionRunOutcome.Collected(result.newEvents)
                 UsageCollectionResult.PermissionMissing -> SessionRunOutcome.PermissionMissing
@@ -70,6 +73,7 @@ class SessionRunner(
         }
         val baselineId = session.baselineScanId
         if (baselineId.isNullOrBlank()) return SessionRunOutcome.Skipped("baseline scan not available")
+        if (!hasCompleteBaseline(session)) return SessionRunOutcome.Skipped("complete baseline required")
         if (!gate.mutex.tryLock()) return SessionRunOutcome.Skipped("scan already running")
         try {
             val now = clock()
@@ -142,6 +146,7 @@ class SessionRunner(
             }
         }
 
+        collectUsb(RecordScope.Session(sessionId))
         val finalRuns = inventory.getScans(sessionId).filter { it.type == ScanType.FINAL }
         val latestRequested = compareBy<ScanRun> { it.requestedAtEpochMillis }.thenBy { it.id }
 
@@ -187,6 +192,9 @@ class SessionRunner(
         result
     }
 
+    private suspend fun hasCompleteBaseline(session: RepairSession): Boolean =
+        session.baselineScanId?.let { inventory.getScanRun(it)?.isCompleteSelectedScope } == true
+
     private fun validate(
         result: FileScanResult,
         scanRunId: String,
@@ -208,13 +216,14 @@ class SessionRunner(
         if (baseline.run.endedAtEpochMillis == null) return 0
         if (baseline.run.status !in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL) ||
             result.run.status !in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL)) return 0
-        val compared = comparison.compare(baseline, result, comparedAt)
+        val compared = comparison.analyze(
+            session.configuration.scanTargets, baseline, result, comparedAtEpochMillis = comparedAt).repositoryFindings
         val baselineItems = baseline.items.associateBy { it.id }
         val comparisonItems = result.items.associateBy { it.id }
         val completeBaselineTargets = baseline.run.targetOutcomes
-            .filter { it.status == TargetScanStatus.COMPLETE }.map { it.targetId }.toSet()
+            .filter { it.status == TargetScanStatus.COMPLETE && it.accessCoverage == TargetAccessCoverage.COMPLETE }.map { it.targetId }.toSet()
         val completeComparisonTargets = result.run.targetOutcomes
-            .filter { it.status == TargetScanStatus.COMPLETE }.map { it.targetId }.toSet()
+            .filter { it.status == TargetScanStatus.COMPLETE && it.accessCoverage == TargetAccessCoverage.COMPLETE }.map { it.targetId }.toSet()
         val comparableTargets = completeBaselineTargets intersect completeComparisonTargets
         fun referencesOnly(finding: FileChangeFinding, targets: Set<String>): Boolean =
             finding.baselineItemIds.all { id -> baselineItems[id]?.let { it.targetId in targets } == true } &&

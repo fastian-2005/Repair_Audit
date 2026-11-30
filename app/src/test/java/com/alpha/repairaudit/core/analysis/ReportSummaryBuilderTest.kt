@@ -168,6 +168,17 @@ class ReportSummaryBuilderTest {
         }
     }
 
+    @Test fun restrictedAccessCoverageNamesTheUncoveredFinalTarget() = runBlocking<Unit> {
+        val input = inputs()
+        val final = input.finalScan.copy(targetOutcomes = input.finalScan.targetOutcomes.map {
+            if (it.targetId == B) it.copy(accessCoverage = TargetAccessCoverage.PARTIAL) else it
+        })
+        val summary = ReportSummaryBuilder.build(input.copy(finalScan = final,
+            scans = input.scans.filterNot { it.id == final.id } + final), GENERATED)
+        assertEquals(ReportCoverage.PARTIAL, summary.coverage)
+        assertTrue(summary.limitations.contains("Final scan did not fully cover: B."))
+    }
+
     private fun inputs(): ReportInputs {
         val initial = snapshot()
         val device = Fixtures.deviceObservation()

@@ -29,7 +29,7 @@ object ReportSummaryBuilder {
                 finalFindings.count { it.classification == classification }
         }
         fun uncoveredNames(run: ScanRun): String = session.configuration.scanTargets
-            .filter { target -> run.targetOutcomes.none { it.targetId == target.id && it.status == TargetScanStatus.COMPLETE } }
+            .filter { target -> run.targetOutcomes.none { it.targetId == target.id && it.status == TargetScanStatus.COMPLETE && it.accessCoverage == TargetAccessCoverage.COMPLETE } }
             .joinToString(", ") { it.displayName }
 
         val limitations = buildList {

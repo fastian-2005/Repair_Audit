@@ -34,18 +34,54 @@ class FullSessionIntegrationTest {
         }
     }
 
-    @Test fun acceptedPartialBaselineProducesPartialReportAndValidChain() = runBlocking {
+    @Test fun partialBaselineRequiresCompleteRetryBeforeReceiptAndCompletion() = runBlocking {
         val h = Harness(partialBaseline = true)
         val preparing = h.flow.start(request())
         val session = requireNotNull((preparing.command as MonitoringCommandResult.Success).session)
         assertEquals(SessionStatus.PREPARING, session.status)
-        val accepted = h.flow.acceptPartialBaseline(session.id, true)
-        assertEquals(true, accepted.baselineReceiptIssued)
+        assertTrue(h.flow.acceptPartialBaseline(session.id, true).command is MonitoringCommandResult.Rejected)
+        assertNull(h.chains.getBaselineReceipt(session.id))
+        assertEquals(OperatingMode.INACTIVE, h.modeState.mode)
+        h.partialBaseline = false
+        val retried = h.flow.continuePartialBaseline(session.id, true)
+        assertEquals(true, retried.baselineReceiptIssued)
         h.flow.end(session.id)
         val completed = h.flow.complete(session.id) as CompleteFlowResult.Completed
         assertTrue(completed.seal is SealResult.Sealed)
-        assertEquals(ReportCoverage.PARTIAL, h.reports.getReportSummary(session.id)?.coverage)
+        assertEquals(ReportCoverage.COMPLETE_SELECTED_SCOPE, h.reports.getReportSummary(session.id)?.coverage)
         assertTrue((h.flow.verify(session.id) as ChainVerification.Valid).length > 0)
+    }
+
+    @Test fun uiCompletionCoordinatorUsesTheSharedSummaryAndIntegrityChain() = runBlocking {
+        val h = Harness()
+        val session = requireNotNull((h.flow.start(request()).command as MonitoringCommandResult.Success).session)
+        val result = h.coordinator().finishAndFinalizeSession(session.id)
+            as com.alpha.repairaudit.reporting.SessionCompletionResult.Completed
+        assertEquals(SessionStatus.COMPLETED, result.session.status)
+        assertNull(result.integrityWarning)
+        assertEquals(result.reportId, h.reports.getReportSummary(session.id)?.id)
+        assertTrue(h.flow.verify(session.id) is ChainVerification.Valid)
+    }
+
+    @Test fun uiCompletionKeepsSessionCompleteAndSurfacesRejectedSeal() = runBlocking {
+        val h = Harness()
+        val session = requireNotNull((h.flow.start(request()).command as MonitoringCommandResult.Success).session)
+        h.chains.rejectNextAppend = true
+        val result = h.coordinator().finishAndFinalizeSession(session.id)
+            as com.alpha.repairaudit.reporting.SessionCompletionResult.Completed
+        assertEquals(SessionStatus.COMPLETED, result.session.status)
+        assertTrue(result.integrityWarning.orEmpty().contains("integrity sealing failed"))
+        assertNotNull(h.reports.getReportSummary(session.id))
+    }
+
+    @Test fun uiCompletionReportsUnavailableSignatureWithoutLosingTheChain() = runBlocking {
+        val h = Harness()
+        val session = requireNotNull((h.flow.start(request()).command as MonitoringCommandResult.Success).session)
+        h.signer.available = false
+        val result = h.coordinator().finishAndFinalizeSession(session.id)
+            as com.alpha.repairaudit.reporting.SessionCompletionResult.Completed
+        assertTrue(result.integrityWarning.orEmpty().contains("signature is unavailable"))
+        assertTrue(h.flow.verify(session.id) is ChainVerification.Valid)
     }
 
     @Test fun failedFinalScanCanBeRetriedByCallingEndAgain() = runBlocking {
@@ -133,7 +169,7 @@ class FullSessionIntegrationTest {
     }
 
     private class Harness(
-        private val partialBaseline: Boolean = false,
+        var partialBaseline: Boolean = false,
         standbyInitially: Boolean = false,
         private val failFirstFinal: Boolean = false
     ) {
@@ -153,7 +189,7 @@ class FullSessionIntegrationTest {
         val clock = { now++ }
         private var nextId = 0
         private val newId = { "integration-${nextId++}" }
-        private val modes = FakeOperatingModeRepository(store)
+        val modes = FakeOperatingModeRepository(store)
         private val capabilities = FakeCapabilityChecker(clock).apply {
             setStatus(CapabilityId.USAGE_ACCESS, CapabilityStatus.GRANTED)
             TARGETS.forEach { setStatus(CapabilityId.SAF_FOLDER_ACCESS, CapabilityStatus.GRANTED, it.id) }
@@ -186,7 +222,7 @@ class FullSessionIntegrationTest {
             override fun queryEvents(fromInclusive: Long, toExclusive: Long) = emptyList<RawUsageEvent>()
         }, UsageAccessProbe { true }, activity, checkpoints, sessions, evidence, clock, newId)
         val runner = SessionRunner(modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
         private val baseline = SessionBaselineCapturer(sessions, capabilities,
             DeviceInfoSource { DeviceInfo("Test", "Model", "14", 34, "1.0") }, clock)
         private val controller = DefaultMonitoringController(modes, sessions, inventory, scanner,
@@ -198,6 +234,16 @@ class FullSessionIntegrationTest {
         val integrity = IntegrityService(sessions, inventory, activity, usb, evidence, chains, signer, clock)
         private val verifier = ChainVerifier(chains, evidence, signer)
         val flow = RepairSessionFlowService(controller, completion, integrity, verifier, sessions)
+
+        fun coordinator() = com.alpha.repairaudit.reporting.SessionCompletionCoordinator(
+            controller, modes, sessions, inventory, reports,
+            com.alpha.repairaudit.monitoring.files.FinalScanCoordinator(
+                modes, sessions, inventory, object : FileScanExecutor {
+                    override suspend fun execute(request: FileScanRequest): FileScanResult =
+                        throw AssertionError("The UI must use the shared session runner")
+                }, evidenceRepository = evidence, clock = clock),
+            clock = clock, sessionFlow = flow)
+
         val modeState get() = runBlocking { modes.getModeState() }
 
         suspend fun completeSession(): RepairSession {

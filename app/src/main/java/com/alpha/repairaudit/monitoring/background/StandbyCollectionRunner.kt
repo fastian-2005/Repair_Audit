@@ -21,7 +21,8 @@ class StandbyCollectionRunner(
     private val cleaner: StandbyRetentionCleaner,
     private val resources: RunResourceProbe,
     private val clock: () -> Long,
-    private val newId: () -> String
+    private val newId: () -> String,
+    private val collectUsb: suspend (RecordScope) -> Unit = { }
 ) {
     suspend fun runOnce(): StandbyRun {
         val startedAt = clock()
@@ -85,6 +86,7 @@ class StandbyCollectionRunner(
 
         if (cleanAfterCollection) {
             try {
+                collectUsb(RecordScope.Standby)
                 cleaner.clean(clock())
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -62,14 +62,14 @@ class DefaultMonitoringControllerSessionTest {
             sessions, capabilities,
             DeviceInfoSource { DeviceInfo("Test", "Model", "14", 34, "1.0") }, clock)
         val runner = SessionRunner(modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
 
         fun controller(executor: FileScanExecutor = scanner) = DefaultMonitoringController(
             modes, sessions, inventory, executor, capabilities, evidence, clock, newId,
             standbyScheduler, settings, standbyRuns,
             sessionScheduler, baselineCapturer,
             SessionRunner(modes, sessions, inventory, executor, usage, evidence,
-                FileComparisonEngine(), SessionScanGate(), clock, newId))
+                com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId))
 
         fun grant() {
             capabilities.setStatus(CapabilityId.USAGE_ACCESS, CapabilityStatus.GRANTED)

@@ -35,10 +35,13 @@ enum class FileAccessStatus { READABLE, PERMISSION_DENIED, PROVIDER_UNAVAILABLE,
 enum class ScanType { BASELINE, PERIODIC, RECOVERY, FINAL }
 enum class ScanStatus { PENDING, RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED }
 enum class TargetScanStatus { COMPLETE, PARTIAL, UNAVAILABLE, FAILED }
+enum class TargetAccessCoverage { COMPLETE, PARTIAL, UNAVAILABLE, UNKNOWN }
+
 /**
  * MEDIASTORE_FILES is unsupported in V1: MediaStore.Files gives no reliable general file access
  * under scoped storage; non-media folders use SAF. It is kept only for compatibility.
  */
+
 enum class ScanTargetType { SAF_FOLDER, MEDIASTORE_IMAGES, MEDIASTORE_VIDEO, MEDIASTORE_AUDIO, MEDIASTORE_FILES }
 enum class FileChangeType { ADDED, REMOVED, MODIFIED, LIKELY_MOVED_OR_RENAMED, DUPLICATE, UNAVAILABLE }
 enum class UsbConnectionState { CONNECTION_SIGNAL, DISCONNECTION_SIGNAL, UNKNOWN }

@@ -5,7 +5,7 @@
 Use `MonitoringServices.get(context).sessionFlow` (`RepairSessionFlow`) as the UI-facing orchestration entry point. The required lifecycle is:
 
 1. `start(request)`.
-2. If the returned session is `PREPARING`, either call `acceptPartialBaseline(sessionId, ownerConfirmed)` to accept the partial baseline, or `continuePartialBaseline(sessionId, ownerConfirmed)` to retry it. Both require explicit owner confirmation.
+2. If the returned session is `PREPARING`, call `continuePartialBaseline(sessionId, ownerConfirmed)` to retry after explicit owner confirmation. The previous operating mode stays in effect until a complete selected-scope baseline succeeds; `acceptPartialBaseline` always rejects.
 3. Call `end(sessionId)`. If the final scan fails, the session remains `AWAITING_FINAL_SCAN`; call `end(sessionId)` again to retry.
 4. Call `complete(sessionId)` after `end` succeeds.
 5. Optionally call `verify(sessionId)` and present its typed result.
@@ -28,16 +28,10 @@ The observation APIs return Kotlin `Flow`s. Scope session data with `RecordScope
 
 ## File scanner integration
 
-Install Member B's implementation on the shared service before starting sessions:
-
-```kotlin
-MonitoringServices.get(context).fileScanExecutor = memberBFileScanExecutor
-```
-
-`MonitoringServices.fileScanExecutor` currently defaults to `UnavailableFileScanExecutor`; no Member B implementation was present in the inspected source tree. The executor must be idempotent by `scanRunId`, persist terminal results through `FileInventoryRepository.saveScanResult`, and never claim who performed an action or when it happened. The app/controller owns session scope and only consumes the persisted scan result.
+The application container installs Member B's `LocalFileScanExecutor` automatically. `MonitoringServices.fileScanExecutor` delegates to that shared SAF/MediaStore scanner; the UI and background runners use the same Room database and operating-mode DataStore. The executor must be idempotent by `scanRunId`, persist terminal results through `FileInventoryRepository.saveScanResult`, and never claim who performed an action or when it happened. The app/controller owns session scope and only consumes the persisted scan result.
 
 ## Debug fakes and pending contracts
 
 Use `FakeDependencyGraph.create { nowEpochMillis }` from the debug source set. Its `sessionFlow` is a `FakeRepairSessionFlow` backed by shared fake repositories, `FakeMonitoringController`, fake completion, integrity fakes, and a fake signer. Debug fakes must not be referenced from `app/src/main`.
 
-Pending Member B review: D-006 (`AppActivityType` additions), D-007 (`FileScanItem` fields), D-027 (partial-baseline contract), D-031 (`SessionCompletion` boundary), and `RepairSessionFlow`.
+Pending Member B review: D-006 (`AppActivityType` additions), D-007 (`FileScanItem` fields), D-027 (complete-baseline-only policy), D-031 (`SessionCompletion` boundary), and `RepairSessionFlow`.

@@ -52,16 +52,19 @@ class RepairSessionFlowServiceTest {
         assertNotNull(h.chains.getBaselineReceipt(session.id))
     }
 
-    @Test fun preparingPartialBaselineGetsReceiptOnlyAfterAcceptance() = runBlocking {
+    @Test fun preparingPartialBaselineGetsReceiptOnlyAfterCompleteRetry() = runBlocking {
         val h = Harness(partialBaseline = true)
         val started = h.flow().start(request())
         assertNull(started.baselineReceiptIssued)
         val session = requireNotNull((started.command as MonitoringCommandResult.Success).session)
         assertEquals(SessionStatus.PREPARING, session.status)
         assertNull(h.chains.getBaselineReceipt(session.id))
-        val accepted = h.flow().acceptPartialBaseline(session.id, true)
-        assertEquals(true, accepted.baselineReceiptIssued)
-        assertEquals(SessionStatus.ACTIVE, (accepted.command as MonitoringCommandResult.Success).session?.status)
+        assertTrue(h.flow().acceptPartialBaseline(session.id, true).command is MonitoringCommandResult.Rejected)
+        assertNull(h.chains.getBaselineReceipt(session.id))
+        h.partialBaseline = false
+        val retried = h.flow().continuePartialBaseline(session.id, true)
+        assertEquals(true, retried.baselineReceiptIssued)
+        assertEquals(SessionStatus.ACTIVE, (retried.command as MonitoringCommandResult.Success).session?.status)
     }
 
     @Test fun completeProducesSealedResultAndActiveSessionIsRejected() = runBlocking {
@@ -134,7 +137,7 @@ class RepairSessionFlowServiceTest {
     }
 
     private class Harness(
-        private val partialBaseline: Boolean = false,
+        var partialBaseline: Boolean = false,
         standbyInitially: Boolean = false
     ) {
         val store = FakeStore(FakeState(
@@ -192,7 +195,7 @@ class RepairSessionFlowServiceTest {
             override fun queryEvents(fromInclusive: Long, toExclusive: Long) = emptyList<RawUsageEvent>()
         }, UsageAccessProbe { true }, appActivity, checkpoints, sessions, evidence, clock, newId)
         private val runner = SessionRunner(modes, sessions, inventory, scanner, usage, evidence,
-            FileComparisonEngine(), SessionScanGate(), clock, newId)
+            com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine(), SessionScanGate(), clock, newId)
         private val baseline = SessionBaselineCapturer(sessions, capabilities,
             DeviceInfoSource { DeviceInfo("Test", "Model", "14", 34, "1.0") }, clock)
         private val controller = DefaultMonitoringController(modes, sessions, inventory, scanner,

@@ -157,17 +157,37 @@ object EntityMappers {
 
     fun ScanRun.toEntity() = ScanRunEntity(id, sessionId, type.name, status.name, requestedAtEpochMillis,
         startedAtEpochMillis, endedAtEpochMillis, itemCount, hashedCount, scanJson(this))
-    fun ScanRunEntity.toModel() = decodeScanRun(payload)
+    fun ScanRunEntity.toModel(legacySafTargetIds: Set<String> = emptySet()) =
+        decodeScanRun(payload, legacySafTargetIds)
     private fun scanJson(v: ScanRun) = JSONObject().put("id", v.id).put("session", v.sessionId).put("type", v.type.name)
         .put("status", v.status.name).put("requested", v.requestedAtEpochMillis).putNullable("started", v.startedAtEpochMillis)
         .putNullable("ended", v.endedAtEpochMillis).put("targets", JSONArray(v.targetIds))
         .put("outcomes", JSONArray().apply { v.targetOutcomes.forEach { o -> put(JSONObject().put("target", o.targetId)
-            .put("status", o.status.name).put("enumerated", o.enumeratedCount).put("hashed", o.hashedCount).putNullable("details", o.details)) } })
+            .put("status", o.status.name).put("enumerated", o.enumeratedCount).put("hashed", o.hashedCount).putNullable("details", o.details)
+            .put("accessCoverage", o.accessCoverage.name)) } })
         .put("items", v.itemCount).put("hashedCount", v.hashedCount).putNullable("details", v.details).toString()
-    private fun decodeScanRun(json: String) = JSONObject(json).let { o ->
+    private fun decodeScanRun(json: String, legacySafTargetIds: Set<String>) = JSONObject(json).let { o ->
         val targetArray = o.getJSONArray("targets"); val targets = targetArray.values { targetArray.getString(it) }
         val outcomeArray = o.getJSONArray("outcomes"); val outcomes = outcomeArray.values { i -> outcomeArray.getJSONObject(i).let { r ->
-            TargetScanOutcome(r.getString("target"), r.enum("status"), r.getInt("enumerated"), r.getInt("hashed"), r.stringOrNull("details"))
+            val outcomeStatus: TargetScanStatus = r.enum("status")
+            val hasCoverageField = r.has("accessCoverage")
+            val rawCoverage = r.stringOrNull("accessCoverage")?.trim()?.takeIf { it.isNotEmpty() }
+            val accessCoverage = when {
+                rawCoverage != null -> runCatching { enumValueOf<TargetAccessCoverage>(rawCoverage) }
+                    .getOrDefault(TargetAccessCoverage.UNKNOWN)
+                hasCoverageField -> TargetAccessCoverage.UNKNOWN
+                outcomeStatus == TargetScanStatus.COMPLETE && r.getString("target") in legacySafTargetIds ->
+                    TargetAccessCoverage.COMPLETE
+                else -> TargetAccessCoverage.UNKNOWN
+            }
+            TargetScanOutcome(
+                r.getString("target"),
+                outcomeStatus,
+                r.getInt("enumerated"),
+                r.getInt("hashed"),
+                r.stringOrNull("details"),
+                accessCoverage
+            )
         } }
         ScanRun(o.getString("id"), o.getString("session"), o.enum("type"), o.enum("status"), o.getLong("requested"),
             o.longOrNull("started"), o.longOrNull("ended"), targets, outcomes, o.getInt("items"), o.getInt("hashedCount"), o.stringOrNull("details"))
@@ -182,12 +202,14 @@ object EntityMappers {
         .putNullable("hash", v.sha256).put("hashStatus", v.hashStatus.name).put("access", v.accessStatus.name)
         .put("scanned", v.scannedAtEpochMillis).put("mode", v.operatingMode.name).put("belongs", v.belongsToRepairSession)
         .put("classification", v.classification.name).putNullable("details", v.details).putNullable("providerId", v.providerItemId)
-        .putNullable("relativePath", v.relativePath).putNullable("isTrashed", v.isTrashed).toString()
+        .putNullable("relativePath", v.relativePath).putNullable("isTrashed", v.isTrashed)
+        .putNullable("location", v.location).toString()
     private fun decodeFileItem(json: String) = JSONObject(json).let { o -> FileScanItem(o.getString("id"), o.getString("scan"),
         o.getString("session"), o.getString("target"), o.stringOrNull("name"), o.stringOrNull("uri"), o.stringOrNull("mime"),
         o.longOrNull("size"), o.longOrNull("created"), o.longOrNull("modified"), o.stringOrNull("hash"), o.enum("hashStatus"),
         o.enum("access"), o.getLong("scanned"), o.enum("mode"), o.getBoolean("belongs"), o.enum("classification"),
-        o.stringOrNull("details"), o.stringOrNull("providerId"), o.stringOrNull("relativePath"), o.booleanOrNull("isTrashed")) }
+        o.stringOrNull("details"), o.stringOrNull("providerId"), o.stringOrNull("relativePath"),
+        o.booleanOrNull("isTrashed"), o.stringOrNull("location")) }
 
     fun FileChangeFinding.toEntity() = FileChangeFindingEntity(id, sessionId, baselineScanId, comparisonScanId, type.name,
         comparedAtEpochMillis, findingJson(this))

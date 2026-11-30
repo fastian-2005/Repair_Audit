@@ -16,20 +16,22 @@ class UsageEventMapperTest {
             17 to AppActivityType.KEYGUARD_SHOWN,
             18 to AppActivityType.KEYGUARD_HIDDEN,
             19 to AppActivityType.OTHER,
-            20 to AppActivityType.OTHER)
+            20 to AppActivityType.OTHER,
+            26 to AppActivityType.OTHER,
+            27 to AppActivityType.OTHER)
         expected.forEach { (platformType, type) -> assertEquals(type, UsageEventMapper.map(platformType)) }
     }
 
     @Test fun dropsEveryOtherType() = runBlocking {
-        val supported = setOf(1, 2, 15, 16, 17, 18, 19, 20, 23)
+        val supported = setOf(1, 2, 15, 16, 17, 18, 19, 20, 23, 26, 27)
         for (platformType in (-2..30).toList() + listOf(Int.MIN_VALUE, Int.MAX_VALUE)) {
             if (platformType !in supported) assertNull(UsageEventMapper.map(platformType))
         }
     }
 
-    @Test fun onlyScreenAndKeyguardTypesAreSystemEvents() = runBlocking {
+    @Test fun screenKeyguardAndDeviceLifecycleTypesAreSystemEvents() = runBlocking {
         for (platformType in -2..30) {
-            assertEquals(platformType in 15..18, UsageEventMapper.isSystemEvent(platformType))
+            assertEquals(platformType in 15..18 || platformType == 26 || platformType == 27, UsageEventMapper.isSystemEvent(platformType))
         }
     }
 }

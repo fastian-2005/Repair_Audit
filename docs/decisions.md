@@ -64,12 +64,12 @@ Null periodicScanIntervalMinutes means no periodic scans; only the collection jo
 ## D-026
 Final scan retry: a COMPLETED or PARTIAL final run is reused; a FAILED or CANCELLED final run is replaced by a new final-retry run. Only COMPLETED or PARTIAL scans are compared.
 
-## D-027 Partial baseline
-The owner may accept a PARTIAL baseline (status PARTIAL, at least one target COMPLETE) after explicit confirmation. Stored as RepairSession.partialBaselineAcceptedAtEpochMillis (immutable, set only on PREPARING->READY). Pending Member B review of the new field and the two controller methods.
+## D-027 Complete-baseline activation (final owner decision)
+Incomplete baselines never activate monitoring, including after owner confirmation. A session stays PREPARING and the previous operating mode and schedules remain in effect until a complete baseline covers every frozen selected target. Owner confirmation authorizes retry or reconciliation only. This supersedes the former partial-baseline activation decision. The legacy acceptance field remains readable for historical evidence; no new acceptance value may be stored. The legacy acceptance command rejects activation.
 ## D-028 Resume
 resumeInterruptedSession is owner-initiated; recover() never resumes. Gaps stay as recorded; nothing is reconstructed.
 ## D-029 Comparison guard
-ADDED/REMOVED/MODIFIED/MOVED findings are kept only for targets COMPLETE in both runs; DUPLICATE only for targets COMPLETE in the comparison run; UNAVAILABLE findings are always kept; REMOVED is never saved when either run is incomplete. A report built on an accepted partial baseline must be coverage PARTIAL and name the uncovered targets (Step 5c).
+ADDED/REMOVED/MODIFIED/MOVED findings are kept only for targets COMPLETE in both runs; DUPLICATE only for targets COMPLETE in the comparison run; UNAVAILABLE findings are always kept; REMOVED is never saved when either run is incomplete. Historical reports with legacy partial-baseline acceptance remain PARTIAL and name uncovered targets. New monitoring never starts on a partial baseline (D-027).
 
 ## D-030 Report summary
 ReportSummaryBuilder is pure and deterministic. Coverage is complete only when baseline and final scan are both complete and the owner did not accept a partial baseline. fileChangeCount counts final-scan findings (excluding UNAVAILABLE); periodic findings stay in the timeline. evidenceCounts count source records (app activity, USB, final-scan findings), not journal records; the evidence journal is Step 7. Limitations are fixed wording and never attribute actions to a person.
@@ -95,3 +95,15 @@ Member B installs the `FileScanExecutor` through `MonitoringServices.fileScanExe
 
 ## D-038 Open items
 UI wording for partial coverage and “removals not assessed” remains open from D-032. Whether the UI presents `verify()` to the owner is undecided. Export and signing of PDF/JSON reports are not implemented.
+
+## D-039 Branch integration
+Person A's checkpointed collection, measured standby runs, retention, session runner and integrity pipeline share Person B's application container, Room database, persisted operating mode, SAF/MediaStore scanner, authentication and UI. The scheduling facade observes and updates the same unique jobs; legacy job names are cancelled during reconciliation. Boot recovery is handled once through the idempotent recovery manager, including application updates.
+
+## D-040 Unified reports
+The UI completion coordinator uses the immutable ReportSummaryBuilder/SessionCompletion pipeline and seals the evidence chain. Person B's report assembler, timeline, JSON/PDF export and local verification continue to use the same stored records. Partial final scans remain partial; removals are suppressed for incomplete or restricted coverage.
+
+## D-041 Retained platform events and USB power samples
+The canonical collector retains device shutdown/startup UsageStats events (platform types 26/27, verified against the installed API 37 SDK) as OTHER system events, alongside screen/keyguard events. Public USB power samples are retained through the shared runners with null event time; unchanged samples do not create duplicate observations. Hidden USB_STATE diagnostics remain debug-only and in memory.
+
+## D-042 Completion integrity status
+UI completion uses the shared summary and sealing flow. A rejected seal or unavailable signature is surfaced separately while the successfully completed session and report stay saved. An operating-mode recovery failure is surfaced as an explicit refusal requiring recovery, without claiming ordinary completion.
