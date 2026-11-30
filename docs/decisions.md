@@ -86,3 +86,12 @@ Integrity entries are stored in a separate per-session chain table. Serializatio
 
 ## D-035 Local signing limits
 Evidence chain heads are signed with ECDSA P-256 through Android Keystore. Local hashing and signing cannot prevent deletion of the entire store by someone controlling the device. Keystore keys do not survive uninstall or restore. Signature verification requires the device that holds the Keystore key.
+
+## D-036 RepairSessionFlow
+`RepairSessionFlow` is the UI-facing orchestration contract only; it adds no business rules. Baseline receipt failures do not fail a successful start and are retried by `sealSession`. A failure after completion commits but before mode restoration is handled by `recover(MANUAL)`; `NeedsRecovery` is returned only if the session mode remains unrestored.
+
+## D-037 Integration boundaries
+Member B installs the `FileScanExecutor` through `MonitoringServices.fileScanExecutor`. Member A does not edit `monitoring/files` or implement the scanner. The executor remains responsible for idempotent persistence through `FileInventoryRepository.saveScanResult`.
+
+## D-038 Open items
+UI wording for partial coverage and “removals not assessed” remains open from D-032. Whether the UI presents `verify()` to the owner is undecided. Export and signing of PDF/JSON reports are not implemented.

@@ -8,8 +8,10 @@ import com.alpha.repairaudit.core.model.FileScanResult
 import com.alpha.repairaudit.core.repository.FileScanExecutor
 import com.alpha.repairaudit.core.repository.MonitoringController
 import com.alpha.repairaudit.core.repository.SessionCompletion
+import com.alpha.repairaudit.core.repository.RepairSessionFlow
 import com.alpha.repairaudit.data.local.repository.*
 import com.alpha.repairaudit.security.integrity.KeystoreSigner
+import com.alpha.repairaudit.security.integrity.ChainVerifier
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageAccessProbe
 import com.alpha.repairaudit.monitoring.usage.AndroidUsageEventSource
 import com.alpha.repairaudit.monitoring.usage.UsageCollector
@@ -78,6 +80,9 @@ class MonitoringServices private constructor(appContext: Context) {
         operatingMode, sessions, inventory, appActivity, usb, evidence, reports, defaultController, clock)
     val integrityService = IntegrityService(
         sessions, inventory, appActivity, usb, evidence, integrityChain, KeystoreSigner(), clock)
+    private val chainVerifier = ChainVerifier(integrityChain, evidence, KeystoreSigner())
+    val sessionFlow: RepairSessionFlow = RepairSessionFlowService(
+        controller, sessionCompletion, integrityService, chainVerifier, sessions)
 
     companion object {
         private val instances = mutableMapOf<Context, MonitoringServices>()

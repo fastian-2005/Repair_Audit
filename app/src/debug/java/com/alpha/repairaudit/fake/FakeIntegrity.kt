@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CancellationException
 
 class FakeIntegrityChainRepository : IntegrityChainRepository {
     private val mutex = Mutex()
@@ -16,12 +17,18 @@ class FakeIntegrityChainRepository : IntegrityChainRepository {
     private val signedHeads = mutableMapOf<String, SignedHead>()
     private val receipts = mutableMapOf<String, BaselineReceipt>()
     var failNextAppend: Boolean = false
+    var rejectNextAppend: Boolean = false
+    var failNextReceiptSave: Boolean = false
 
     override suspend fun appendChain(sessionId: String, entries: List<ChainEntry>): ChainAppendResult =
         mutex.withLock {
             if (failNextAppend) {
                 failNextAppend = false
                 throw IllegalStateException("Injected append failure")
+            }
+            if (rejectNextAppend) {
+                rejectNextAppend = false
+                return@withLock ChainAppendResult.ChainConflict
             }
             val existing = chainBySession[sessionId].orEmpty()
             when {
@@ -61,6 +68,10 @@ class FakeIntegrityChainRepository : IntegrityChainRepository {
 
     override suspend fun saveBaselineReceipt(receipt: BaselineReceipt): BaselineReceiptSaveResult =
         mutex.withLock {
+            if (failNextReceiptSave) {
+                failNextReceiptSave = false
+                throw IllegalStateException("Injected baseline receipt failure")
+            }
             val existing = receipts[receipt.sessionId]
             when {
                 existing == null -> {
@@ -99,7 +110,13 @@ class FakeSigner(
     var available: Boolean = true,
     private val alias: String = "test_integrity_key"
 ) : Signer {
+    var cancelNextSign = false
+
     override suspend fun sign(message: ByteArray): SignResult {
+        if (cancelNextSign) {
+            cancelNextSign = false
+            throw CancellationException("fake signing cancelled")
+        }
         if (!available) return SignResult.Unavailable("fake keystore unavailable")
         val signature = Base64.getEncoder().encodeToString(digest(alias.toByteArray() + message))
         return SignResult.Signed(signature, alias, "SHA256withECDSA", false)

@@ -2,6 +2,8 @@ package com.alpha.repairaudit.di
 
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.fake.*
+import com.alpha.repairaudit.monitoring.background.IntegrityService
+import com.alpha.repairaudit.security.integrity.ChainVerifier
 
 /** One factory so preview/UI tests never accidentally create isolated copies of fake state. */
 data class FakeDependencyGraph(
@@ -19,7 +21,12 @@ data class FakeDependencyGraph(
     val sessionCompletion: FakeSessionCompletion,
     val collectorCheckpoints: FakeCollectorCheckpointRepository,
     val standbyRuns: FakeStandbyRunRepository,
-    val standbySettings: FakeStandbySettingsRepository
+    val standbySettings: FakeStandbySettingsRepository,
+    val integrityChain: FakeIntegrityChainRepository,
+    val signer: FakeSigner,
+    val integrity: IntegrityService,
+    val chainVerifier: ChainVerifier,
+    val sessionFlow: FakeRepairSessionFlow
 ) {
     companion object {
         fun create(now: () -> Long): FakeDependencyGraph {
@@ -38,8 +45,15 @@ data class FakeDependencyGraph(
             val checkpoints = FakeCollectorCheckpointRepository(store)
             val standbyRuns = FakeStandbyRunRepository(store)
             val standbySettings = FakeStandbySettingsRepository(store)
+            val integrityChain = FakeIntegrityChainRepository()
+            val signer = FakeSigner()
+            val integrity = IntegrityService(session, inventory, app, usb, evidence, integrityChain, signer, now)
+            val chainVerifier = ChainVerifier(integrityChain, evidence, signer)
+            val sessionFlow = FakeRepairSessionFlow(
+                monitoring, sessionCompletion, integrity, chainVerifier, session)
             return FakeDependencyGraph(store, session, app, inventory, evidence, usb, mode,
-                capabilities, scanner, reports, monitoring, sessionCompletion, checkpoints, standbyRuns, standbySettings)
+                capabilities, scanner, reports, monitoring, sessionCompletion, checkpoints, standbyRuns, standbySettings,
+                integrityChain, signer, integrity, chainVerifier, sessionFlow)
         }
     }
 }
