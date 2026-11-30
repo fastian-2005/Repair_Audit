@@ -30,6 +30,11 @@ interface MonitoringController {
         ownerConfirmed: Boolean
     ): MonitoringCommandResult
 
+    /** Owner explicitly accepts the incomplete baseline of a PREPARING session; the report will be marked PARTIAL. False is rejected without changes. */
+    suspend fun acceptPartialBaselineAfterOwnerConfirmation(sessionId: String, ownerConfirmed: Boolean): MonitoringCommandResult
+    /** Owner resumes collection of an INTERRUPTED session. Missed intervals stay recorded as gaps; nothing is reconstructed. */
+    suspend fun resumeInterruptedSession(sessionId: String, ownerConfirmed: Boolean): MonitoringCommandResult
+
     /** Reconciles persisted state after process restart/reboot; never fabricates missed observations. */
     suspend fun recover(trigger: RecoveryTrigger): RecoveryOutcome
 

@@ -22,7 +22,8 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
             val newOutcome = comparison.run.targetOutcomes.single { it.targetId == targetId }
             val oldItems = baseline.items.filter { it.targetId == targetId }
             val newItems = comparison.items.filter { it.targetId == targetId }
-            val targetComplete = baseline.run.status == ScanStatus.COMPLETED && comparison.run.status == ScanStatus.COMPLETED &&
+            val targetComplete = baseline.run.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL) &&
+                comparison.run.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL) &&
                 oldOutcome.status == TargetScanStatus.COMPLETE && newOutcome.status == TargetScanStatus.COMPLETE
             if (!targetComplete) {
                 output += unavailable(sessionId, baseline.run.id, comparison.run.id, oldItems.map { it.id },
@@ -87,7 +88,7 @@ class FileComparisonEngine(private val idPrefix: String = "file-diff") {
                 if (item.accessStatus != FileAccessStatus.READABLE || item.hashStatus != FileHashStatus.SUCCESS || item.sha256 == null) {
                     output += unavailable(sessionId, baseline.run.id, comparison.run.id, listOf(item.id), emptyList(),
                         comparedAtEpochMillis, "The baseline item was inaccessible or its hash failed; absence is not treated as a confirmed removal.")
-                } else {
+                } else if (baseline.run.isCompleteSelectedScope && comparison.run.isCompleteSelectedScope) {
                     output += finding(sessionId, FileChangeType.REMOVED, baseline.run.id, comparison.run.id,
                         listOf(item.id), emptyList(), comparedAtEpochMillis,
                         "Previously enumerated readable item is absent from a fully enumerated comparable target.")

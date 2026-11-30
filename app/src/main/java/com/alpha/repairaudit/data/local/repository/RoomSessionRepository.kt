@@ -42,6 +42,15 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         require(updated.configuration == current.configuration) { "Frozen monitoring configuration cannot be overwritten" }
         require(current.startedAtEpochMillis == null || updated.startedAtEpochMillis == current.startedAtEpochMillis)
         require(current.baselineScanId == null || updated.baselineScanId == current.baselineScanId)
+        if (current.partialBaselineAcceptedAtEpochMillis != null) {
+            require(updated.partialBaselineAcceptedAtEpochMillis == current.partialBaselineAcceptedAtEpochMillis) {
+                "Partial baseline acceptance is immutable"
+            }
+        } else if (updated.partialBaselineAcceptedAtEpochMillis != null) {
+            require(expectedStatus == SessionStatus.PREPARING && updated.status == SessionStatus.READY) {
+                "Partial baseline acceptance can only be set on PREPARING -> READY"
+            }
+        }
         require(current.deviceObservationId == null || updated.deviceObservationId == current.deviceObservationId)
         require(current.initialPermissionSnapshotId == null || updated.initialPermissionSnapshotId == current.initialPermissionSnapshotId)
         require(current.finalScanId == null || updated.finalScanId == current.finalScanId)
@@ -55,7 +64,10 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
                 "Baseline scan must use the frozen session targets"
             }
             if (updated.status in setOf(SessionStatus.READY, SessionStatus.ACTIVE, SessionStatus.AWAITING_FINAL_SCAN, SessionStatus.COMPLETED))
-                require(baseline.isCompleteSelectedScope) { "A partial baseline cannot be silently promoted to READY/ACTIVE" }
+                require(baseline.isCompleteSelectedScope ||
+                    (baseline.status == ScanStatus.PARTIAL && updated.partialBaselineAcceptedAtEpochMillis != null)) {
+                    "An incomplete baseline requires explicit owner acceptance before READY/ACTIVE"
+                }
         }
         updated.finalScanId?.let {
             val final = requireNotNull(db.scanRuns().get(it)) { "Final scan reference does not exist" }.toModel()
@@ -69,7 +81,7 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         db.sessions().compareAndSet(sessionId, expectedStatus.name, updated.status.name,
             updated.startedAtEpochMillis, updated.endedAtEpochMillis, updated.baselineScanId, updated.finalScanId,
             updated.reportId, updated.failureReason, updated.finalScanRequestedAtEpochMillis,
-            updated.deviceObservationId, updated.initialPermissionSnapshotId) == 1
+            updated.deviceObservationId, updated.initialPermissionSnapshotId, updated.partialBaselineAcceptedAtEpochMillis) == 1
     }
 
     override suspend fun completeSession(sessionId: String, finalScanId: String, reportId: String,
@@ -87,7 +99,7 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         val changed = db.sessions().compareAndSet(sessionId, SessionStatus.AWAITING_FINAL_SCAN.name,
             SessionStatus.COMPLETED.name, updated.startedAtEpochMillis, endedAtEpochMillis,
             updated.baselineScanId, finalScanId, reportId, null, updated.finalScanRequestedAtEpochMillis,
-            updated.deviceObservationId, updated.initialPermissionSnapshotId)
+            updated.deviceObservationId, updated.initialPermissionSnapshotId, session.partialBaselineAcceptedAtEpochMillis)
         check(changed == 1) { "Session changed concurrently" }
         updated
     }
