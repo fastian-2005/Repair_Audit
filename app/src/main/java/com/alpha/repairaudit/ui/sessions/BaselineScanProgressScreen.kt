@@ -202,7 +202,7 @@ fun BaselineScanProgressContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Proceed with Partial Baseline (Mark Report PARTIAL)")
+                    Text("Review Partial Baseline & Confirm Retry")
                 }
             }
 
@@ -264,14 +264,14 @@ fun BaselineScanProgressContent(
             onDismissRequest = onDismissPartialProceed,
             title = {
                 Text(
-                    text = "Proceed With Partial Baseline?",
+                    text = "Confirm Partial Baseline & Retry?",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "One or more targets or files failed enumeration or SHA-256 hashing during this baseline scan.",
+                        text = "One or more targets or files could not be fully enumerated or hashed during this baseline scan.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
@@ -282,7 +282,7 @@ fun BaselineScanProgressContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Confirming records your decision in EvidenceRepository and explicitly marks report coverage as PARTIAL. Missing or unreadable files are never fabricated.",
+                        text = "Your confirmation is recorded for this scan and authorizes a retry/reconciliation. The session remains PREPARING unless a complete selected-scope baseline is available. Any partial coverage and unavailable files remain explicit; they are not treated as missing or deleted.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -290,7 +290,7 @@ fun BaselineScanProgressContent(
             },
             confirmButton = {
                 Button(onClick = onConfirmPartialProceed) {
-                    Text("Confirm Partial Baseline")
+                    Text("Confirm & Retry Baseline")
                 }
             },
             dismissButton = {
@@ -402,7 +402,7 @@ private fun ScanProgressSummaryCard(
                         appendLine("Current file: ${progress.currentFileName}")
                     }
                     if (partialConfirmedByOwner) {
-                        append("Owner confirmed partial baseline • Coverage marked ${reportCoverage.name}")
+                        append("Owner authorized retry for this partial baseline • Coverage remains ${reportCoverage.name}")
                     } else {
                         append("Report coverage: ${reportCoverage.name}")
                     }

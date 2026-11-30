@@ -26,6 +26,8 @@ import com.alpha.repairaudit.core.repository.MonitoringController
 import com.alpha.repairaudit.core.repository.OperatingModeRepository
 import com.alpha.repairaudit.core.repository.SessionRepository
 import com.alpha.repairaudit.core.repository.UsbObservationRepository
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatus
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatusProvider
 import com.alpha.repairaudit.ui.permissions.PermissionReadinessReport
 import com.alpha.repairaudit.ui.permissions.PermissionStatusChecker
 import com.alpha.repairaudit.ui.permissions.ReadinessLevel
@@ -76,6 +78,8 @@ data class DashboardUiState(
         updatedAtEpochMillis = 0L
     ),
     val standbyPreferenceEnabled: Boolean = false,
+    val scheduleStatus: MonitoringScheduleStatus? = null,
+    val hasVerifiedStandbyCollection: Boolean = false,
     val activeOrLatestSession: RepairSession? = null,
     val sessionPresentation: SessionStatusPresentation? = null,
     val readinessLevel: ReadinessLevel = ReadinessLevel.ACTION_REQUIRED,
@@ -104,7 +108,8 @@ class DashboardViewModel(
     private val fileInventoryRepository: FileInventoryRepository,
     private val usbObservationRepository: UsbObservationRepository? = null,
     private val permissionStatusChecker: PermissionStatusChecker? = null,
-    coroutineScope: CoroutineScope? = null
+    coroutineScope: CoroutineScope? = null,
+    private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
 ) : ViewModel() {
 
     private val scope: CoroutineScope = coroutineScope ?: viewModelScope
@@ -158,6 +163,8 @@ class DashboardViewModel(
                     val findingsFlow = base.targetSession?.let {
                         fileInventoryRepository.observeFindings(it.id)
                     } ?: flowOf(emptyList())
+                    val scheduleFlow = scheduleStatusProvider?.observeScheduleStatus()
+                        ?: flowOf(null)
 
                     combine(
                         healthFlow,
@@ -165,7 +172,8 @@ class DashboardViewModel(
                         eventsFlow,
                         usbFlow,
                         scansFlow,
-                        findingsFlow
+                        findingsFlow,
+                        scheduleFlow
                     ) { values ->
                         @Suppress("UNCHECKED_CAST")
                         DashboardPayload(
@@ -175,7 +183,8 @@ class DashboardViewModel(
                             appEvents = values[2] as List<AppActivityEvent>,
                             usbEvents = values[3] as List<UsbConnectionObservation>,
                             scans = values[4] as List<ScanRun>,
-                            findings = values[5] as List<FileChangeFinding>
+                            findings = values[5] as List<FileChangeFinding>,
+                            scheduleStatus = values[6] as MonitoringScheduleStatus?
                         )
                     }
                 }.collect { payload ->
@@ -262,12 +271,19 @@ class DashboardViewModel(
             else -> null
         }
 
+        val usageHealth = latestByCollector[CollectorType.USAGE]
+        val hasVerifiedStandbyCollection = base.modeState.mode == OperatingMode.LIGHTWEIGHT_STANDBY &&
+            usageHealth?.status == MonitoringStatus.RUNNING &&
+            usageHealth.lastSuccessfulCollectionAtEpochMillis != null
+
         val recentActivity = buildRecentActivity(payload)
 
         return DashboardUiState(
             isLoading = false,
             operatingModeState = base.modeState,
             standbyPreferenceEnabled = base.standbyEnabled,
+            scheduleStatus = payload.scheduleStatus,
+            hasVerifiedStandbyCollection = hasVerifiedStandbyCollection,
             activeOrLatestSession = session,
             sessionPresentation = sessionPresentation,
             readinessLevel = readinessLevel,
@@ -380,7 +396,8 @@ class DashboardViewModel(
         val appEvents: List<AppActivityEvent>,
         val usbEvents: List<UsbConnectionObservation>,
         val scans: List<ScanRun>,
-        val findings: List<FileChangeFinding>
+        val findings: List<FileChangeFinding>,
+        val scheduleStatus: MonitoringScheduleStatus?
     )
 
     class Factory(
@@ -390,7 +407,8 @@ class DashboardViewModel(
         private val monitoringController: MonitoringController,
         private val appActivityRepository: AppActivityRepository,
         private val fileInventoryRepository: FileInventoryRepository,
-        private val usbObservationRepository: UsbObservationRepository? = null
+        private val usbObservationRepository: UsbObservationRepository? = null,
+        private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -405,7 +423,8 @@ class DashboardViewModel(
                     permissionStatusChecker = PermissionStatusChecker.create(
                         context.applicationContext,
                         fileInventoryRepository
-                    )
+                    ),
+                    scheduleStatusProvider = scheduleStatusProvider
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

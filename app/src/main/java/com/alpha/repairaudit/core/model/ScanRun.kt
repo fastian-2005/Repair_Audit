@@ -18,7 +18,8 @@ data class TargetScanOutcome(
     val status: TargetScanStatus,
     val enumeratedCount: Int,
     val hashedCount: Int,
-    val details: String? = null
+    val details: String? = null,
+    val accessCoverage: TargetAccessCoverage = TargetAccessCoverage.COMPLETE
 ) {
     init {
         require(targetId.isNotBlank() && enumeratedCount >= 0 && hashedCount in 0..enumeratedCount)
@@ -43,7 +44,11 @@ data class ScanRun(
     val details: String? = null
 ) {
     val isCompleteSelectedScope: Boolean
-        get() = status == ScanStatus.COMPLETED && targetOutcomes.all { it.status == TargetScanStatus.COMPLETE }
+        get() = status == ScanStatus.COMPLETED &&
+            targetOutcomes.all {
+                it.status == TargetScanStatus.COMPLETE &&
+                    it.accessCoverage == TargetAccessCoverage.COMPLETE
+            }
 
     init {
         require(id.isNotBlank() && sessionId.isNotBlank())

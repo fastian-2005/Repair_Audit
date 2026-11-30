@@ -68,7 +68,7 @@ All UI views, timelines, file comparisons, and exported reports strictly separat
 - **Per-Target Capability Inspection (`PermissionStatusChecker`):** Evaluates `USAGE_ACCESS`, `SAF_FOLDER_ACCESS` (per target URI), `MEDIASTORE_ACCESS` (`IMAGES`, `VIDEO`, `AUDIO` including Android 14+ `READ_MEDIA_VISUAL_USER_SELECTED`), notifications, battery optimization, background execution, USB state, and package lookup.
 - **SAF Folder Selection (`SafFolderManager`):** Persistable read URI permission management, URI normalization, duplicate detection, re-grant recovery preserving `ScanTarget.id`, and mutex-protected target list updates.
 - **Scanning Pipeline:**
-  - **`BASELINE` Scan:** Full recursive enumeration and streaming SHA-256 hashing with live `ScanProgressTracker` updates (`BaselineScanProgressScreen`) and honest `PARTIAL` baseline warnings requiring explicit owner acknowledgment.
+  - **`BASELINE` Scan:** Full recursive enumeration and streaming SHA-256 hashing with live `ScanProgressTracker` updates (`BaselineScanProgressScreen`). An incomplete baseline leaves the session `PREPARING`; owner acknowledgment authorizes a retry only. Monitoring starts only after a complete selected-scope baseline is saved.
   - **`PERIODIC` Scan (`PeriodicScanCoordinator`):** Incremental mode reusing SHA-256 digests when size, mtime, and prior `SUCCESS` status match, plus Room idempotent finding persistence.
   - **`FINAL` Scan (`FinalScanCoordinator`):** Forced full re-hashing (`forceFullScan = true`) across all readable items so same-size/same-timestamp content tampering is never bypassed.
   - **Change Classification (`FileChangeDetectionEngine` & `FileArtifactClassifier`):** Detects additions, removals, content/metadata modifications, likely moves/renames (content-hash matching), duplicate groups, APK/executable artifacts, screenshots/screen recordings, and `UNAVAILABLE` / access-lost findings.
@@ -82,6 +82,16 @@ All UI views, timelines, file comparisons, and exported reports strictly separat
   - Bridges `MonitoringController.endFullRepairSession` (`AWAITING_FINAL_SCAN`), `FinalScanCoordinator.prepareBaselineComparison`, `ReportDataProvider.saveReportSummary`, and `DefaultMonitoringController.finalizeAfterReport` (restoring prior standby preference automatically).
   - Assembles Overview, App Activity, File Integrity, Monitoring Coverage, Limitations, and Evidence Classification counts.
   - Exports strictly locally (app storage or user-chosen SAF document) in **JSON** and **PDF** (`PdfDocument`) formats with SHA-256 checksum verification (`VerificationStatus.VERIFIED`).
+
+### Baseline activation policy
+
+The Master Reference is authoritative: a partial baseline never activates monitoring. During initial
+baseline capture and any owner-authorized retry, the session remains `PREPARING` and Lightweight
+Standby remains in its existing mode/schedule. Confirmation records acknowledgment for the partial
+run and permits retry/reconciliation; it does not accept partial coverage. `FULL_REPAIR_SESSION`,
+session `ACTIVE`, and periodic session scans begin only after a complete selected-scope baseline is
+available. Interrupted-session recovery preserves the existing baseline and reports the unknown gap;
+it does not reconstruct missed activity.
 
 ---
 
@@ -114,7 +124,7 @@ Or open the project in Android Studio, select the `app` run configuration, and p
 
 ### Automated JVM & Robolectric Test Suites
 
-Run the entire unit + integration suite (`410 passed, 0 skipped, 0 failed` verified):
+Run the entire unit + integration suite:
 ```bash
 .\gradlew.bat :app:testDebugUnitTest --offline
 ```
@@ -139,9 +149,9 @@ Run specific B10 integration suites individually:
 | Test Class | Subtasks | Verified Scenarios |
 |---|---|---|
 | `ProductionRepositoryIntegrationTest` | B10.1 | Real `AppDatabase` + `DataStoreOperatingModeRepository` + `DefaultMonitoringController` + `SessionCompletionCoordinator`, per-target `PermissionStatusChecker`, `AWAITING_FINAL_SCAN` recovery & completion |
-| `EndToEndOwnerWorkflowTest` | B10.2, B10.3 | Welcome → Onboarding → 10k-iter PBKDF2 PIN → SAF folder picker → Standby → Full Session Setup → Baseline scan (`UNAVAILABLE` unreadable file) → Periodic incremental hash reuse → Final forced full scan (same-size/same-mtime tamper detection, added/removed/modified/renamed/duplicate) → Dashboard/Timeline/Health/EvidenceDetail → Verified JSON + PDF export |
-| `AuthAndBackgroundIsolationTest` | B10.4 | Auth gate across all protected routes, wrong-PIN lockout counter, config change preservation vs. screen-off/timeout locking, active Room/DataStore/Periodic/Final monitoring while UI remains locked, process restart reconciliation |
-| `PermissionLossRebootReportVerificationTest` | B10.5, B10.6, B10.7 | Mid-session SAF/MediaStore/Usage permission revocation producing `UNAVAILABLE` (zero false `REMOVED` findings), `RecoveryTrigger.BOOT` & restart preserving targets/mode/sessions with `REBOOT_DETECTED` gaps, full report verification against test ground truth |
+| `EndToEndOwnerWorkflowTest` | B10.2, B10.3 | Automated Robolectric/JVM coverage for the owner workflow, baseline/periodic/final file lifecycle, UI evidence screens, and local report generation. JSON/PDF and physical export behavior are not claimed complete until the relevant suites pass. |
+| `AuthAndBackgroundIsolationTest` | B10.4 | Automated auth-gate and background-isolation coverage. The added Activity recreation test exercises `RepairAuditApplication.container` and `MainActivity` recreation with actual production wiring under Robolectric. |
+| `PermissionLossRebootReportVerificationTest` | B10.5, B10.6, B10.7 | Automated simulated permission-loss, `RecoveryTrigger.BOOT`/`PROCESS_RESTART`, persistence, report, and classification coverage. These calls simulate recovery; they are not physical-device reboot tests. |
 
 ### Manual Device Verification Checklist (Physical Hardware)
 1. **Onboarding & PIN:** Complete onboarding, create PIN, verify wrong-PIN exponential backoff and screen-off immediate lock.
@@ -173,4 +183,4 @@ Rendered directly from Person B's Compose `@Preview` composables:
 3. **Inferred Change Attribution & Timestamps:** File change findings (`ADDED`, `REMOVED`, `MODIFIED`, `LIKELY_MOVED_OR_RENAMED`) are `INFERRED` by comparing inventory snapshots; they cannot prove which actor performed the change or exact wall-clock modification time (file `mtime` can be spoofed or preserved by tools, which is mitigated during `FINAL` forced full hashing).
 4. **Doze / App Standby / OEM Background Kills:** Android OEM task killers and Doze mode can delay `WorkManager` periodic scans (`SYSTEM_DELAYED_WORK`). Force-stop prevents background work until relaunch or reboot; missed intervals are reported honestly as `UNKNOWN` duration `MonitoringGap` entries and never fabricated.
 5. **Trashed Item Flag (`isTrashed`) Scope:** Available conditionally on Android 11+ (API 30+) in `MediaStoreItem`; `FileScanItem` in Member A's `core/model` does not carry a dedicated `isTrashed` column (surfaced in metadata `details` text instead).
-6. **Physical Hardware Test Boundary:** Automated verification (`410 passed`) runs on JVM + Robolectric SDK 34 using Room in-memory databases, real `PreferenceDataStoreFactory`, and a test `SecretProtector` in unit tests where Android Hardware Keystore is unavailable; real OEM battery/Keystore/USB hardware behavior requires physical-device validation per Section 4.
+6. **Physical Hardware Test Boundary:** Automated JVM and Robolectric tests use in-memory Room databases, `PreferenceDataStoreFactory`, and test secret-protection implementations where Android Hardware Keystore is unavailable. Simulated reboot/process-restart calls are explicitly not physical reboots. Real OEM battery behavior, Keystore behavior, SAF grants, USB/MTP behavior, and reboot persistence require physical-device validation per Section 4.

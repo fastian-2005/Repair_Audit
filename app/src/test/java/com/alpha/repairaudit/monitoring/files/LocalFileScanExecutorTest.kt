@@ -87,7 +87,8 @@ class LocalFileScanExecutorTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
     }
 
@@ -191,7 +192,8 @@ class LocalFileScanExecutorTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
 
         val executor = LocalFileScanExecutor(
@@ -318,7 +320,8 @@ class LocalFileScanExecutorTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
         val safManager = buildSafManager(inventory)
 
@@ -399,7 +402,8 @@ class LocalFileScanExecutorTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
         val safManager = buildSafManager(inventory)
 
@@ -570,7 +574,8 @@ class LocalFileScanExecutorTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
 
         val executor = LocalFileScanExecutor(
@@ -632,7 +637,8 @@ class LocalFileScanExecutorTest {
             fileHasher = FileAccessAndHasher(openInputStream = { null }, parseUri = { null }, ioDispatcher = Dispatchers.Unconfined),
             parseUri = { null },   // simulate unparseable URI
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
 
         val executor = LocalFileScanExecutor(

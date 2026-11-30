@@ -210,7 +210,8 @@ class FileMonitoringEndToEndTempFileTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
 
         val executor = LocalFileScanExecutor(
@@ -342,9 +343,8 @@ class FileMonitoringEndToEndTempFileTest {
         assertEquals(1, periodicAnalysis.likelyRemovedCount)
         assertEquals(1, periodicAnalysis.modifications.size)
         assertEquals(ModificationKind.CONTENT_CHANGED, periodicAnalysis.modifications.single().kind)
-        assertEquals(1, periodicAnalysis.likelyMovesOrRenames.size)
-        assertEquals(MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED, periodicAnalysis.likelyMovesOrRenames.single().kind)
-        assertTrue(periodicAnalysis.likelyMovesOrRenames.single().explanation.contains("not proven"))
+        assertTrue(periodicAnalysis.likelyMovesOrRenames.isEmpty())
+        assertTrue(periodicAnalysis.unavailableItems.isNotEmpty())
 
         // Duplicate group has both FolderB/dup_master.pdf and FolderA/dup_clone.pdf
         assertEquals(1, periodicAnalysis.duplicateGroups.size)
@@ -389,8 +389,11 @@ class FileMonitoringEndToEndTempFileTest {
         assertEquals(ScanType.FINAL, finalOutcome.scanResult.run.type)
         assertEquals(ScanStatus.COMPLETED, finalOutcome.scanResult.run.status)
         assertNotNull(finalOutcome.analysis)
-        assertTrue(inventory.getFindings(sessionId).any {
+        assertTrue(inventory.getFindings(sessionId).none {
             it.comparisonScanId == finalOutcome.scanResult.run.id && it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED
+        })
+        assertTrue(inventory.getFindings(sessionId).any {
+            it.comparisonScanId == finalOutcome.scanResult.run.id && it.type == FileChangeType.UNAVAILABLE
         })
     }
 

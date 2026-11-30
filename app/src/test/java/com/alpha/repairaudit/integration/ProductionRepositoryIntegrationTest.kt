@@ -20,11 +20,16 @@ import com.alpha.repairaudit.core.model.EvidenceSource
 import com.alpha.repairaudit.core.model.FileChangeType
 import com.alpha.repairaudit.core.model.MonitoringCommandResult
 import com.alpha.repairaudit.core.model.MonitoringRejectionReason
+import com.alpha.repairaudit.core.model.MonitoringStatus
 import com.alpha.repairaudit.core.model.OperatingMode
+import com.alpha.repairaudit.core.model.OperatingModeState
 import com.alpha.repairaudit.core.model.RecordScope
 import com.alpha.repairaudit.core.model.RecoveryTrigger
 import com.alpha.repairaudit.core.model.ReportCoverage
 import com.alpha.repairaudit.core.model.ReportExportFormat
+import com.alpha.repairaudit.core.model.RepairSession
+import com.alpha.repairaudit.core.model.RecoveryOutcome
+import com.alpha.repairaudit.core.model.ScanRun
 import com.alpha.repairaudit.core.model.ScanStatus
 import com.alpha.repairaudit.core.model.ScanTarget
 import com.alpha.repairaudit.core.model.ScanTargetType
@@ -35,6 +40,12 @@ import com.alpha.repairaudit.core.model.WatchedApp
 import com.alpha.repairaudit.data.local.AppDatabase
 import com.alpha.repairaudit.data.local.ProductionDataLayer
 import com.alpha.repairaudit.data.local.repository.RoomFileInventoryRepository
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatus
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringWorkScheduler
+import com.alpha.repairaudit.monitoring.scheduling.RecoveryCheckpoint
+import com.alpha.repairaudit.monitoring.scheduling.RecoveryCheckpointStore
+import com.alpha.repairaudit.monitoring.scheduling.WorkScheduleSummary
+import com.alpha.repairaudit.monitoring.scheduling.WorkScheduledMonitoringController
 import com.alpha.repairaudit.monitoring.files.DefaultSafFolderEnumerator
 import com.alpha.repairaudit.monitoring.files.EnumeratedFile
 import com.alpha.repairaudit.monitoring.files.FileAccessAndHasher
@@ -64,6 +75,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -155,7 +170,8 @@ class ProductionRepositoryIntegrationTest {
             Manifest.permission.READ_MEDIA_VIDEO,
             Manifest.permission.READ_MEDIA_AUDIO
         ),
-        usageAccessAllowed: Boolean = true
+        usageAccessAllowed: Boolean = true,
+        failEnumeration: () -> Boolean = { false }
     ): Harness {
         val initialInventoryRepo = RoomFileInventoryRepository(database)
         val hasher = FileAccessAndHasher(
@@ -166,6 +182,7 @@ class ProductionRepositoryIntegrationTest {
         )
         val enumerator = DefaultSafFolderEnumerator(
             queryChildren = { treeUri, docId ->
+                if (failEnumeration()) throw IllegalStateException("Simulated provider enumeration failure")
                 val sub = if (docId.isBlank() || !docId.startsWith("dir:")) {
                     docsDir
                 } else {
@@ -209,7 +226,8 @@ class ProductionRepositoryIntegrationTest {
             queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
             fileHasher = hasher,
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
         val permissionChecker = PermissionStatusChecker(
             usageAccessManager = UsageAccessManager(
@@ -229,7 +247,7 @@ class ProductionRepositoryIntegrationTest {
             clock = ::nextTime
         )
         val progressTracker = ScanProgressTracker()
-        val executor = LocalFileScanExecutor(
+        val localExecutor = LocalFileScanExecutor(
             safFolderManager = safFolderManager,
             mediaStoreAccessManager = mediaStoreAccessManager,
             inventoryRepository = initialInventoryRepo,
@@ -240,7 +258,7 @@ class ProductionRepositoryIntegrationTest {
         val layer = ProductionDataLayer(
             database = database,
             operatingModeDataStore = operatingModeDataStore,
-            fileScanExecutor = executor,
+            fileScanExecutor = localExecutor,
             capabilityProbe = permissionChecker,
             clock = ::nextTime,
             idFactory = { UUID.randomUUID().toString() }
@@ -328,6 +346,104 @@ class ProductionRepositoryIntegrationTest {
         ) as MonitoringCommandResult.Rejected
         assertEquals(MonitoringRejectionReason.MISSING_CAPABILITY, rejected.reason)
         assertTrue(CapabilityId.SAF_FOLDER_ACCESS in rejected.missingCapabilities)
+    }
+
+    @Test
+    fun incompleteBaselineAndRetryKeepSessionPreparingAndDoNotScheduleSessionWork() = runBlocking {
+        val harness = buildIntegrationHarness(failEnumeration = { true })
+        val scheduler = RecordingMonitoringWorkScheduler()
+        val controller = WorkScheduledMonitoringController(
+            delegate = harness.layer.monitoring,
+            modes = harness.layer.operatingMode,
+            sessions = harness.layer.sessions,
+            evidence = harness.layer.evidence,
+            workScheduler = scheduler,
+            checkpointStore = InMemoryRecoveryCheckpointStore(),
+            clock = ::nextTime
+        )
+        val target = ScanTarget("saf-preparing", ScanTargetType.SAF_FOLDER, "Documents", docsTreeUri)
+        harness.layer.fileInventory.replaceScanTargets(listOf(target))
+
+        assertTrue(controller.startLightweightStandby() is MonitoringCommandResult.Success)
+        val started = controller.startFullRepairSession(
+            StartRepairSessionRequest(emptyList(), listOf(target), periodicScanIntervalMinutes = 15L)
+        ) as MonitoringCommandResult.Success
+        val sessionId = started.session!!.id
+
+        assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, started.modeState.mode)
+        assertEquals(SessionStatus.PREPARING, started.session?.status)
+        assertEquals(null, started.session?.startedAtEpochMillis)
+        assertTrue(scheduler.standbyScheduled)
+        assertEquals(0, scheduler.periodicScheduleCalls)
+        assertEquals(0, scheduler.cancelStandbyCalls)
+
+        val retried = controller.continuePartialBaselineAfterOwnerConfirmation(sessionId, true)
+            as MonitoringCommandResult.Success
+        assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, retried.modeState.mode)
+        assertEquals(SessionStatus.PREPARING, retried.session?.status)
+        assertEquals(null, retried.session?.startedAtEpochMillis)
+        assertTrue(scheduler.standbyScheduled)
+        assertEquals(0, scheduler.periodicScheduleCalls)
+        assertEquals(0, scheduler.cancelStandbyCalls)
+        val baselineRuns = harness.layer.fileInventory.getScans(sessionId)
+        assertTrue("No incomplete baseline may be complete: ${baselineRuns.map { it.status }}",
+            baselineRuns.none { it.isCompleteSelectedScope })
+
+        assertTrue(harness.layer.operatingMode.updateOperatingMode(
+            OperatingMode.LIGHTWEIGHT_STANDBY,
+            null,
+            OperatingMode.FULL_REPAIR_SESSION,
+            sessionId,
+            nextTime()
+        ))
+        val recovery = controller.recover(RecoveryTrigger.PROCESS_RESTART)
+        assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, recovery.modeState.mode)
+        assertEquals(SessionStatus.PREPARING, harness.layer.sessions.getSession(sessionId)?.status)
+        assertTrue(harness.layer.evidence.getMonitoringGaps(RecordScope.Session(sessionId)).isEmpty())
+        assertEquals(0, scheduler.periodicScheduleCalls)
+        assertTrue(scheduler.standbyScheduled)
+    }
+
+    @Test
+    fun completeRetryActivatesOnlyAfterBaselineCompletesThenSchedulesSessionWork() = runBlocking {
+        var failFirstEnumeration = true
+        val harness = buildIntegrationHarness(
+            failEnumeration = {
+                if (failFirstEnumeration) {
+                    failFirstEnumeration = false
+                    true
+                } else false
+            }
+        )
+        val scheduler = RecordingMonitoringWorkScheduler()
+        val controller = WorkScheduledMonitoringController(
+            delegate = harness.layer.monitoring,
+            modes = harness.layer.operatingMode,
+            sessions = harness.layer.sessions,
+            evidence = harness.layer.evidence,
+            workScheduler = scheduler,
+            checkpointStore = InMemoryRecoveryCheckpointStore(),
+            clock = ::nextTime
+        )
+        val target = ScanTarget("saf-retry-complete", ScanTargetType.SAF_FOLDER, "Documents", docsTreeUri)
+        harness.layer.fileInventory.replaceScanTargets(listOf(target))
+        controller.startLightweightStandby()
+
+        val started = controller.startFullRepairSession(
+            StartRepairSessionRequest(emptyList(), listOf(target), periodicScanIntervalMinutes = 15L)
+        ) as MonitoringCommandResult.Success
+        assertEquals(OperatingMode.LIGHTWEIGHT_STANDBY, started.modeState.mode)
+        assertEquals(SessionStatus.PREPARING, started.session?.status)
+        assertEquals(0, scheduler.periodicScheduleCalls)
+
+        val retried = controller.continuePartialBaselineAfterOwnerConfirmation(started.session!!.id, true)
+            as MonitoringCommandResult.Success
+        assertEquals(OperatingMode.FULL_REPAIR_SESSION, retried.modeState.mode)
+        assertEquals(SessionStatus.ACTIVE, retried.session?.status)
+        assertNotNull(retried.session?.startedAtEpochMillis)
+        assertFalse(scheduler.standbyScheduled)
+        assertEquals(1, scheduler.periodicScheduleCalls)
+        assertEquals(started.session?.id, scheduler.periodicSessionId)
     }
 
     @Test
@@ -470,7 +586,8 @@ class ProductionRepositoryIntegrationTest {
 
         val findings = harness.layer.fileInventory.getFindings(sessionId)
         assertTrue(findings.any { it.type == FileChangeType.MODIFIED })
-        assertTrue(findings.any { it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED })
+        assertTrue(findings.none { it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED })
+        assertTrue(findings.any { it.type == FileChangeType.UNAVAILABLE })
         assertTrue(findings.any { it.type == FileChangeType.REMOVED })
         assertTrue(findings.any { it.type == FileChangeType.ADDED })
 
@@ -514,9 +631,14 @@ class ProductionRepositoryIntegrationTest {
         val sessionId = started.session!!.id
 
         // Simulate process restart while ACTIVE -> INTERRUPTED + MonitoringGap
+        val baselineId = started.session?.baselineScanId
         val recoveryOutcome = harness.layer.monitoring.recover(RecoveryTrigger.PROCESS_RESTART)
-        assertEquals(SessionStatus.INTERRUPTED, harness.layer.sessions.getSession(sessionId)?.status)
+        val interrupted = harness.layer.sessions.getSession(sessionId)
+        assertEquals(SessionStatus.INTERRUPTED, interrupted?.status)
+        assertEquals(baselineId, interrupted?.baselineScanId)
         assertFalse(recoveryOutcome.gapIds.isEmpty())
+        assertTrue(harness.layer.evidence.getMonitoringGaps(RecordScope.Session(sessionId))
+            .single().details.orEmpty().contains("missed activity was not reconstructed"))
 
         // End session via MonitoringController (puts into AWAITING_FINAL_SCAN), then finalize later
         val ended = harness.layer.monitoring.endFullRepairSession(sessionId) as MonitoringCommandResult.Success
@@ -533,6 +655,122 @@ class ProductionRepositoryIntegrationTest {
         assertEquals(SessionStatus.COMPLETED, finalized.session.status)
         assertEquals(OperatingMode.INACTIVE, harness.layer.operatingMode.getModeState().mode)
         assertEquals(1, harness.layer.evidence.getMonitoringGaps(RecordScope.Session(sessionId)).size)
+    }
+
+    private class RecordingMonitoringWorkScheduler : MonitoringWorkScheduler {
+        var standbyScheduled = false
+            private set
+        var periodicScheduleCalls = 0
+            private set
+        var cancelStandbyCalls = 0
+            private set
+        var periodicSessionId: String? = null
+            private set
+
+        override suspend fun scheduleStandby() {
+            standbyScheduled = true
+        }
+
+        override suspend fun cancelStandby() {
+            cancelStandbyCalls += 1
+            standbyScheduled = false
+        }
+
+        override suspend fun schedulePeriodicFileScan(sessionId: String, intervalMinutes: Long) {
+            periodicScheduleCalls += 1
+            periodicSessionId = sessionId
+        }
+
+        override suspend fun cancelPeriodicFileScan() {
+            periodicSessionId = null
+        }
+
+        override suspend fun syncWithState(
+            modeState: OperatingModeState,
+            currentSession: RepairSession?
+        ) {
+            when (modeState.mode) {
+                OperatingMode.INACTIVE -> {
+                    cancelStandby()
+                    cancelPeriodicFileScan()
+                }
+                OperatingMode.LIGHTWEIGHT_STANDBY -> {
+                    cancelPeriodicFileScan()
+                    scheduleStandby()
+                }
+                OperatingMode.FULL_REPAIR_SESSION -> {
+                    cancelStandby()
+                    if (currentSession != null &&
+                        currentSession.id == modeState.sessionId &&
+                        currentSession.status in setOf(SessionStatus.ACTIVE, SessionStatus.INTERRUPTED)
+                    ) {
+                        currentSession.configuration.periodicScanIntervalMinutes?.let {
+                            schedulePeriodicFileScan(currentSession.id, it)
+                        } ?: cancelPeriodicFileScan()
+                    } else {
+                        cancelPeriodicFileScan()
+                    }
+                }
+            }
+        }
+
+        override fun observeScheduleStatus(): Flow<MonitoringScheduleStatus> =
+            flowOf(getSummary())
+
+        override suspend fun getScheduleStatus(): MonitoringScheduleStatus = getSummary()
+
+        private fun getSummary() = MonitoringScheduleStatus(
+            standbyWork = WorkScheduleSummary(isScheduled = standbyScheduled),
+            periodicFileScanWork = WorkScheduleSummary(
+                isScheduled = periodicSessionId != null,
+                scheduledSessionId = periodicSessionId
+            )
+        )
+    }
+
+    private class InMemoryRecoveryCheckpointStore : RecoveryCheckpointStore {
+        private val checkpoint = MutableStateFlow(RecoveryCheckpoint())
+
+        override fun observeCheckpoint(): Flow<RecoveryCheckpoint> = checkpoint.asStateFlow()
+        override suspend fun getCheckpoint(): RecoveryCheckpoint = checkpoint.value
+        override suspend fun recordObservedBootCount(bootCount: Int) {
+            checkpoint.value = checkpoint.value.copy(lastObservedBootCount = bootCount)
+        }
+        override suspend fun recordSessionRecovered(
+            sessionId: String,
+            status: SessionStatus,
+            bootCount: Int
+        ) {
+            checkpoint.value = checkpoint.value.copy(
+                lastRecoveredSessionId = sessionId,
+                lastRecoveredSessionStatus = status.name,
+                lastRecoveredBootCount = bootCount
+            )
+        }
+        override suspend fun clearSessionRecovery(sessionId: String) {
+            if (checkpoint.value.lastRecoveredSessionId == sessionId) {
+                checkpoint.value = checkpoint.value.copy(
+                    lastRecoveredSessionId = null,
+                    lastRecoveredSessionStatus = null,
+                    lastRecoveredBootCount = -1
+                )
+            }
+        }
+        override suspend fun recordStandbyBootRecovered(bootCount: Int) {
+            checkpoint.value = checkpoint.value.copy(lastStandbyBootCountRecovered = bootCount)
+        }
+        override suspend fun setScheduledPeriodicScanMetadata(sessionId: String, intervalMinutes: Long) {
+            checkpoint.value = checkpoint.value.copy(
+                scheduledPeriodicSessionId = sessionId,
+                scheduledPeriodicIntervalMinutes = intervalMinutes
+            )
+        }
+        override suspend fun clearScheduledPeriodicScanMetadata() {
+            checkpoint.value = checkpoint.value.copy(
+                scheduledPeriodicSessionId = null,
+                scheduledPeriodicIntervalMinutes = null
+            )
+        }
     }
 
     private companion object {

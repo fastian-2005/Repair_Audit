@@ -286,10 +286,21 @@ internal fun StandbyStateSummaryCard(
 
     val reasonText = when (uiState.pauseReason) {
         StandbyPauseReason.OWNER_PAUSED -> "Paused manually by owner. Resume when you want periodic background checks again."
-        StandbyPauseReason.SYSTEM_PAUSED -> "Paused or delayed by Android background restrictions."
+        StandbyPauseReason.SYSTEM_PAUSED -> if (uiState.isWorkScheduled == false) {
+            "Standby preference is enabled, but WorkManager periodic work is NOT currently scheduled."
+        } else {
+            "Paused or restricted (check Usage Access permission and Android background settings)."
+        }
         StandbyPauseReason.ACTIVE_FULL_SESSION -> "Temporarily suspended while Full Repair Session (${uiState.activeFullSessionId ?: "active"}) runs."
         StandbyPauseReason.NONE -> when (uiState.displayState) {
-            StandbyDisplayState.ENABLED -> "Periodic lightweight standby is active."
+            StandbyDisplayState.ENABLED -> when {
+                uiState.hasVerifiedCollection ->
+                    "WorkManager periodic standby is scheduled and verified collecting (${uiState.workScheduleLabel})."
+                uiState.isWorkScheduled == true ->
+                    "WorkManager periodic standby is scheduled (${uiState.workScheduleLabel}); awaiting first collection run."
+                else ->
+                    "Lightweight standby mode is enabled."
+            }
             StandbyDisplayState.DISABLED -> "Lightweight standby is turned off."
             StandbyDisplayState.PAUSED -> "Lightweight standby is paused."
         }
@@ -316,7 +327,7 @@ internal fun StandbyStateSummaryCard(
                 color = contentColor
             )
             Text(
-                text = "Controller Operating Mode: ${uiState.operatingMode.name} • Preference enabled: ${uiState.standbyPreferenceEnabled}",
+                text = "Mode: ${uiState.operatingMode.name} • Preference: ${uiState.standbyPreferenceEnabled} • WorkManager: ${uiState.workScheduleLabel}",
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor.copy(alpha = 0.85f)
             )

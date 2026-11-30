@@ -31,6 +31,7 @@ class FileInventoryEngineTest {
         safFiles: List<EnumeratedFile>,
         mediaImages: List<MediaStoreItem>,
         streamBytes: Map<String, ByteArray>,
+        mediaPermissions: Set<String> = setOf(Manifest.permission.READ_MEDIA_IMAGES),
         hashOpenCounter: AtomicInteger = AtomicInteger(0)
     ): FileInventoryEngine {
         val inventory = FakeFileInventoryRepository(FakeStore())
@@ -59,7 +60,7 @@ class FileInventoryEngineTest {
             ioDispatcher = Dispatchers.Unconfined
         )
         val mediaManager = MediaStoreAccessManager(
-            checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+            checkPermission = { it in mediaPermissions },
             queryCategory = { cat, _ ->
                 if (cat == MediaCategory.IMAGES) {
                     MediaStoreQueryResult(items = mediaImages)
@@ -70,13 +71,52 @@ class FileInventoryEngineTest {
             fileHasher = hasher,
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
         )
         return FileInventoryEngine(
             safFolderManager = safManager,
             mediaStoreAccessManager = mediaManager,
             clock = { 1_735_700_000_000L }
         )
+    }
+
+    @Test
+    fun partialMediaPermissionKeepsEnumerationCompleteButNeverReportsCompleteCoverage() = runBlocking {
+        val mediaUri = "content://media/external/images/media/10"
+        val target = ScanTarget("media-img", ScanTargetType.MEDIASTORE_IMAGES, "Images")
+        val manager = buildEngine(
+            safFiles = emptyList(),
+            mediaImages = listOf(
+                MediaStoreItem(
+                    documentUri = mediaUri,
+                    mediaId = "10",
+                    displayName = "selected.jpg",
+                    mimeType = "image/jpeg",
+                    sizeBytes = 10L,
+                    dateModifiedEpochMillis = 2_000L,
+                    category = MediaCategory.IMAGES
+                )
+            ),
+            streamBytes = mapOf(mediaUri to "selected".toByteArray()),
+            mediaPermissions = setOf(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        )
+        val tracker = ScanProgressTracker()
+
+        val result = manager.collectInventory(
+            FileScanRequest("partial-media", "session-partial", ScanType.BASELINE, listOf(target), 1_000L),
+            progressTracker = tracker
+        )
+
+        assertEquals(ScanStatus.COMPLETED, result.scanResult.run.status)
+        assertTrue(result.scanResult.run.targetOutcomes.single().status == com.alpha.repairaudit.core.model.TargetScanStatus.COMPLETE)
+        assertEquals(
+            com.alpha.repairaudit.core.model.TargetAccessCoverage.PARTIAL,
+            result.scanResult.run.targetOutcomes.single().accessCoverage
+        )
+        assertFalse(result.scanResult.run.isCompleteSelectedScope)
+        assertEquals(ReportCoverage.PARTIAL, result.reportCoverage)
+        assertEquals(ReportCoverage.PARTIAL, tracker.getProgress("session-partial")?.reportCoverage)
     }
 
     @Test

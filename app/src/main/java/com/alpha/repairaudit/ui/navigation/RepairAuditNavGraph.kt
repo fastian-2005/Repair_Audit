@@ -1038,7 +1038,7 @@ private fun NavHostController.navigateToTopLevel(route: String) {
     }
 }
 
-private fun resolveSubScreenTitle(currentRoute: String?): String? =
+internal fun resolveSubScreenTitle(currentRoute: String?): String? =
     when (currentRoute?.substringBefore('?')) {
         RepairAuditRoute.ROUTE_SAF_FOLDERS -> "SAF Folder Scope"
         RepairAuditRoute.ROUTE_MEDIASTORE_ACCESS -> "MediaStore & Photo Picker"
@@ -1053,7 +1053,7 @@ private fun resolveSubScreenTitle(currentRoute: String?): String? =
         RepairAuditRoute.ROUTE_REPAIR_SESSION_DETAIL_PATTERN -> "Repair Session"
         RepairAuditRoute.ROUTE_BASELINE_SCAN_PROGRESS_PATTERN -> "Baseline Scan Progress"
         RepairAuditRoute.ROUTE_FILE_CHANGES_PATTERN -> "File Changes & Duplicates"
-        RepairAuditRoute.ROUTE_MONITORING_HEALTH_PATTERN -> "Monitoring Health"
+        RepairAuditRoute.ROUTE_MONITORING_HEALTH -> "Monitoring Health"
         RepairAuditRoute.ROUTE_EVIDENCE_DETAIL_PATTERN -> "Evidence Details"
         else -> null
     }

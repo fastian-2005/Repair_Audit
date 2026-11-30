@@ -286,7 +286,8 @@ class EndToEndOwnerWorkflowTest {
             queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
             fileHasher = hasher,
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
         val permissionChecker = PermissionStatusChecker(
             usageAccessManager = UsageAccessManager(
@@ -375,6 +376,7 @@ class EndToEndOwnerWorkflowTest {
             mediaStoreAccessManager = mediaStoreAccessManager,
             operatingModeRepository = layer.operatingMode,
             sessionRepository = layer.sessions,
+            fileInventoryRepository = layer.fileInventory,
             coroutineScope = vmScope
         )
         withTimeout(5_000) { checklistVm.uiState.first { !it.isLoading } }
@@ -672,7 +674,8 @@ class EndToEndOwnerWorkflowTest {
         assertTrue(allFindings.any { it.type == FileChangeType.ADDED })
         assertTrue(allFindings.any { it.type == FileChangeType.REMOVED })
         assertTrue(allFindings.any { it.type == FileChangeType.MODIFIED })
-        assertTrue(allFindings.any { it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED })
+        assertTrue(allFindings.none { it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED })
+        assertTrue(allFindings.any { it.type == FileChangeType.UNAVAILABLE })
         assertTrue(allFindings.any { it.type == FileChangeType.DUPLICATE })
         assertTrue(allFindings.all { it.classification != EvidenceClassification.OBSERVED })
 

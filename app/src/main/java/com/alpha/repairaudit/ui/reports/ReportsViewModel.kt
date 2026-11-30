@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.alpha.repairaudit.core.model.RepairSession
 import com.alpha.repairaudit.core.model.ReportExportFormat
 import com.alpha.repairaudit.core.model.SessionStatus
+import com.alpha.repairaudit.core.model.VerificationStatus
 import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.core.repository.ReportDataProvider
 import com.alpha.repairaudit.core.repository.SessionRepository
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 
 enum class ReportSectionFilter(val label: String) {
@@ -145,7 +147,8 @@ class ReportsViewModel(
     fun onExportToDestination(
         format: ReportExportFormat,
         destinationUri: String,
-        openOutputStream: () -> OutputStream?
+        openOutputStream: () -> OutputStream?,
+        openInputStream: (() -> InputStream?)? = null
     ) {
         val sessionId = _uiState.value.selectedSessionId ?: return
         if (_uiState.value.isExporting) return
@@ -163,13 +166,23 @@ class ReportsViewModel(
                         sessionId = sessionId,
                         format = format,
                         destinationUri = destinationUri,
-                        openOutputStream = openOutputStream
+                        openOutputStream = openOutputStream,
+                        openInputStream = openInputStream
                     )
                 ) {
                     is LocalExportResult.Success -> {
                         _uiState.value = _uiState.value.copy(
                             isExporting = false,
-                            statusMessage = "Exported ${format.name} report locally (${result.bytesWritten} bytes). SHA-256 verified."
+                            statusMessage = when (result.metadata.verificationStatus) {
+                                VerificationStatus.VERIFIED ->
+                                    "Exported ${format.name} report locally (${result.bytesWritten} bytes). SHA-256 verified."
+                                VerificationStatus.FAILED ->
+                                    "Exported ${format.name} report locally, but post-write SHA-256 verification failed."
+                                VerificationStatus.UNAVAILABLE ->
+                                    "Exported ${format.name} report locally, but the destination could not be reopened for verification."
+                                VerificationStatus.NOT_PERFORMED ->
+                                    "Exported ${format.name} report locally. Post-write SHA-256 verification was not performed."
+                            }
                         )
                     }
                     is LocalExportResult.Failure -> {

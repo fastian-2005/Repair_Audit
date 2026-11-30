@@ -338,7 +338,8 @@ fun SessionDetailContent(
         SessionScopeAndScansCard(
             session = session,
             scans = uiState.scans,
-            reportSummary = uiState.reportData?.summary
+            reportSummary = uiState.reportData?.summary,
+            periodicScanSchedule = uiState.periodicScanSchedule
         )
     }
 

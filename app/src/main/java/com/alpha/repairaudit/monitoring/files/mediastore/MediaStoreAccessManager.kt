@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 class MediaStoreAccessManager(
     private val checkPermission: (permission: String) -> Boolean,
     private val queryCategory: (category: MediaCategory, limit: Int) -> MediaStoreQueryResult,
+    private val queryCategoryPage: ((category: MediaCategory, limit: Int, offset: Int) -> MediaStoreQueryResult)? = null,
     private val fileHasher: FileAccessAndHasher,
     private val parseUri: (String) -> Uri? = {
         try {
@@ -39,7 +40,15 @@ class MediaStoreAccessManager(
         }
     },
     private val sdkVersionProvider: () -> Int = { Build.VERSION.SDK_INT },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val queryCategoryUpperBound: ((category: MediaCategory) -> MediaStoreQueryResult)? = null,
+    private val queryCategoryAfterId: ((
+        category: MediaCategory,
+        limit: Int,
+        afterId: String?,
+        upperBoundId: String
+    ) -> MediaStoreQueryResult)? = null,
+    private val mediaStoreConsistencyToken: (() -> String?)? = null
 ) {
 
     /**
@@ -196,7 +205,38 @@ class MediaStoreAccessManager(
             )
         }
 
-        val queryResult = queryItems(category, limit)
+        val effectivePageSize = pageSize.coerceAtLeast(1)
+        val initialLimit = minOf(limit.coerceAtLeast(0), effectivePageSize)
+        val consistencyTokenBefore = readConsistencyToken()
+        val keysetPagination = queryCategoryUpperBound != null && queryCategoryAfterId != null
+        var upperBoundId: String? = null
+        val queryResult = if (keysetPagination) {
+            val bounds = queryCategoryUpperBound.invoke(category)
+            if (bounds.error != null) {
+                return@withContext MediaStoreScanResult(
+                    category = category,
+                    accessLevel = access.accessLevel,
+                    totalItemsCount = 0,
+                    hashedItemsCount = 0,
+                    failedItemsCount = 0,
+                    items = emptyList(),
+                    errors = listOf(bounds.error),
+                    isTruncated = false,
+                    isComplete = false,
+                    isEnumerationComplete = false
+                )
+            }
+            upperBoundId = bounds.items.firstOrNull()?.mediaId
+            if (upperBoundId == null) {
+                MediaStoreQueryResult(emptyList())
+            } else {
+                queryCategoryAfterId!!.invoke(category, initialLimit, null, upperBoundId!!)
+            }
+        } else if (queryCategoryPage != null) {
+            queryCategoryPage.invoke(category, initialLimit, 0)
+        } else {
+            queryItems(category, initialLimit)
+        }
         if (queryResult.error != null) {
             return@withContext MediaStoreScanResult(
                 category = category,
@@ -211,35 +251,78 @@ class MediaStoreAccessManager(
             )
         }
 
-        val rawItems = queryResult.items
-        if (rawItems.isEmpty()) {
-            return@withContext MediaStoreScanResult(
-                category = category,
-                accessLevel = access.accessLevel,
-                totalItemsCount = 0,
-                hashedItemsCount = 0,
-                failedItemsCount = 0,
-                items = emptyList(),
-                errors = if (queryResult.isTruncated) {
-                    listOf("MediaStore query was truncated for ${category.name}.")
-                } else {
-                    emptyList()
-                },
-                isTruncated = queryResult.isTruncated,
-                isComplete = !queryResult.isTruncated
-            )
-        }
-
-        val processedItems = ArrayList<MediaStoreItem>(rawItems.size)
+        val processedItems = ArrayList<MediaStoreItem>()
         val errors = mutableListOf<String>()
         var hashedCount = 0
         var failedCount = 0
-        val effectivePageSize = pageSize.coerceAtLeast(1)
+        val effectiveLimit = limit.coerceAtLeast(0)
+        var offset = 0
+        var lastMediaId: String? = null
+        var isFirstPage = true
+        var isTruncated = queryCategoryPage == null && !keysetPagination && queryResult.isTruncated
+        var enumerationComplete = !(queryCategoryPage == null && !keysetPagination && queryResult.isTruncated)
+        if (queryCategoryPage == null && !keysetPagination && queryResult.isTruncated) {
+            errors.add("MediaStore query was truncated at the configured limit ($limit items).")
+        }
+        val seenMediaIds = mutableSetOf<String>()
+        val seenUris = mutableSetOf<String>()
+        var repeatedRecordCount = 0
         var globalIndex = 0
+        var reachedOverallLimit = false
 
-        for (page in rawItems.chunked(effectivePageSize)) {
+        while (true) {
             currentCoroutineContext().ensureActive()
-            for (item in page) {
+            val remaining = effectiveLimit - processedItems.size
+            if (remaining <= 0) {
+                reachedOverallLimit = true
+                isTruncated = true
+                errors.add("MediaStore scan reached its configured limit ($effectiveLimit items); additional items may exist.")
+                enumerationComplete = false
+                break
+            }
+
+            val requestedPageSize = minOf(effectivePageSize, remaining)
+            val pageResult = if (isFirstPage) {
+                queryResult
+            } else if (keysetPagination) {
+                queryCategoryAfterId!!.invoke(category, requestedPageSize, lastMediaId, upperBoundId!!)
+            } else {
+                queryCategoryPage?.invoke(category, requestedPageSize, offset)
+                    ?: break
+            }
+
+            if (pageResult.error != null) {
+                errors.add(pageResult.error)
+                enumerationComplete = false
+                break
+            }
+            val pageItems = pageResult.items
+                .filter { item ->
+                    val mediaKey = item.mediaId?.takeIf { it.isNotBlank() }
+                    val uriKey = item.documentUri.takeIf { it.isNotBlank() }
+                    val duplicate = (mediaKey != null && mediaKey in seenMediaIds) ||
+                        (uriKey != null && uriKey in seenUris)
+                    if (!duplicate) {
+                        mediaKey?.let(seenMediaIds::add)
+                        uriKey?.let(seenUris::add)
+                        true
+                    } else {
+                        repeatedRecordCount++
+                        false
+                    }
+                }
+                .take(remaining)
+
+            if (pageItems.isEmpty()) {
+                if (repeatedRecordCount > 0) {
+                    isTruncated = true
+                    errors.add("MediaStore pagination returned duplicate records across pages; collection consistency could not be verified.")
+                    enumerationComplete = false
+                }
+                break
+            }
+
+            for (item in pageItems) {
                 currentCoroutineContext().ensureActive()
 
                 val uriStr = item.documentUri
@@ -305,13 +388,60 @@ class MediaStoreAccessManager(
                 )
                 processedItems.add(finalItem)
                 onItemProcessed?.invoke(globalIndex, finalItem)
-                onProgress?.invoke(globalIndex + 1, rawItems.size)
+                onProgress?.invoke(globalIndex + 1, maxOf(globalIndex + 1, processedItems.size))
                 globalIndex++
             }
+
+            if (keysetPagination) {
+                val pageIds = pageItems.mapNotNull { it.mediaId?.toLongOrNull() }
+                if (pageIds.size != pageItems.size ||
+                    pageIds.zipWithNext().any { (before, after) -> after <= before } ||
+                    (lastMediaId?.toLongOrNull()?.let { previous -> pageIds.firstOrNull()?.let { it <= previous } } == true) ||
+                    (upperBoundId?.toLongOrNull()?.let { upper -> pageIds.any { it > upper } } == true)
+                ) {
+                    errors.add("MediaStore keyset pagination returned missing or out-of-order _ID values.")
+                    enumerationComplete = false
+                    break
+                }
+                lastMediaId = pageItems.lastOrNull()?.mediaId
+            } else {
+                offset += pageResult.items.size
+            }
+            isFirstPage = false
+            if (processedItems.size >= effectiveLimit) {
+                if (queryCategoryPage == null && !keysetPagination) break
+                continue
+            }
+            if (repeatedRecordCount > 0) {
+                isTruncated = true
+                errors.add("MediaStore pagination returned duplicate records across pages; collection consistency could not be verified.")
+                enumerationComplete = false
+                break
+            }
+            if (pageResult.items.size < requestedPageSize) break
+            if (queryCategoryPage == null && !keysetPagination) break
         }
 
-        if (queryResult.isTruncated) {
-            errors.add("Result truncated at query limit ($limit items); additional items exist in ${category.name}.")
+        val consistencyWarnings = mutableListOf<String>()
+        if (mediaStoreConsistencyToken == null) {
+            val warning = "MediaStore snapshot consistency could not be verified on this Android version; the inventory is PARTIAL despite stable _ID pagination."
+            consistencyWarnings += warning
+            errors += warning
+            enumerationComplete = false
+        } else {
+            val consistencyTokenAfter = readConsistencyToken()
+            when {
+                consistencyTokenBefore == null || consistencyTokenAfter == null -> {
+                    val warning = "MediaStore version/generation was unavailable; snapshot consistency could not be verified, so the inventory is PARTIAL."
+                    consistencyWarnings += warning
+                    errors += warning
+                    enumerationComplete = false
+                }
+                consistencyTokenBefore != consistencyTokenAfter -> {
+                    errors += "MediaStore version or generation changed during enumeration; this result is not a consistent snapshot."
+                    enumerationComplete = false
+                }
+            }
         }
 
         return@withContext MediaStoreScanResult(
@@ -322,10 +452,19 @@ class MediaStoreAccessManager(
             failedItemsCount = failedCount,
             items = processedItems,
             errors = errors,
-            isTruncated = queryResult.isTruncated,
-            isComplete = errors.isEmpty() && !queryResult.isTruncated,
-            isEnumerationComplete = !queryResult.isTruncated
+            isTruncated = isTruncated,
+            isComplete = errors.isEmpty() && enumerationComplete,
+            isEnumerationComplete = enumerationComplete,
+            consistencyWarnings = consistencyWarnings
         )
+    }
+
+    private fun readConsistencyToken(): String? = try {
+        mediaStoreConsistencyToken?.invoke()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
     }
 
     companion object {
@@ -368,10 +507,32 @@ class MediaStoreAccessManager(
                 queryCategory = { category, limit ->
                     queryCategoryFromContentResolver(contentResolver, category, limit)
                 },
+                queryCategoryPage = { category, limit, offset ->
+                    queryCategoryFromContentResolver(contentResolver, category, limit, offset = offset)
+                },
                 fileHasher = fileHasher,
                 parseUri = { try { Uri.parse(it) } catch (_: Exception) { null } },
                 sdkVersionProvider = { Build.VERSION.SDK_INT },
-                ioDispatcher = Dispatchers.IO
+                ioDispatcher = Dispatchers.IO,
+                queryCategoryUpperBound = { category ->
+                    queryCategoryFromContentResolver(
+                        contentResolver, category, limit = 1, sortById = true, descending = true
+                    )
+                },
+                queryCategoryAfterId = { category, limit, afterId, upperBoundId ->
+                    queryCategoryFromContentResolver(
+                        contentResolver, category, limit, afterId = afterId, upperBoundId = upperBoundId,
+                        sortById = true
+                    )
+                },
+                mediaStoreConsistencyToken = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val volume = MediaStore.VOLUME_EXTERNAL
+                        "${MediaStore.getVersion(context, volume)}:${MediaStore.getGeneration(context, volume)}"
+                    } else {
+                        null
+                    }
+                }
             )
         }
 
@@ -384,7 +545,11 @@ class MediaStoreAccessManager(
             category: MediaCategory,
             limit: Int,
             sdkVersion: Int = Build.VERSION.SDK_INT,
-            offset: Int = 0
+            offset: Int = 0,
+            afterId: String? = null,
+            upperBoundId: String? = null,
+            sortById: Boolean = false,
+            descending: Boolean = false
         ): MediaStoreQueryResult {
             val contentUri = when (category) {
                 MediaCategory.IMAGES -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -413,14 +578,31 @@ class MediaStoreAccessManager(
             val queryArgs = Bundle().apply {
                 putStringArray(
                     ContentResolver.QUERY_ARG_SORT_COLUMNS,
-                    arrayOf(MediaStore.MediaColumns.DATE_MODIFIED)
+                    if (sortById) arrayOf(MediaStore.MediaColumns._ID)
+                    else arrayOf(MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns._ID)
                 )
                 putInt(
                     ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                    ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                    if (sortById && !descending) ContentResolver.QUERY_SORT_DIRECTION_ASCENDING
+                    else ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
                 )
                 putInt(ContentResolver.QUERY_ARG_LIMIT, queryLimitPlusOne)
-                if (offset > 0) {
+                if (sortById) {
+                    val conditions = mutableListOf<String>()
+                    val arguments = mutableListOf<String>()
+                    afterId?.let {
+                        conditions += "${MediaStore.MediaColumns._ID} > ?"
+                        arguments += it
+                    }
+                    upperBoundId?.let {
+                        conditions += "${MediaStore.MediaColumns._ID} <= ?"
+                        arguments += it
+                    }
+                    if (conditions.isNotEmpty()) {
+                        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, conditions.joinToString(" AND "))
+                        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arguments.toTypedArray())
+                    }
+                } else if (offset > 0) {
                     putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
                 }
                 if (sdkVersion >= Build.VERSION_CODES.R) {
@@ -465,6 +647,7 @@ class MediaStoreAccessManager(
 
             val items = mutableListOf<MediaStoreItem>()
             var isTruncated = false
+            var missingMediaId = false
 
             cursor.use { c ->
                 val idIdx = c.getColumnIndex(MediaStore.MediaColumns._ID)
@@ -488,7 +671,10 @@ class MediaStoreAccessManager(
 
                 while (c.moveToNext()) {
                     val mediaId = if (idIdx >= 0 && !c.isNull(idIdx)) c.getString(idIdx) else null
-                    if (mediaId.isNullOrBlank()) continue
+                    if (mediaId.isNullOrBlank()) {
+                        missingMediaId = true
+                        continue
+                    }
 
                     if (items.size >= limit) {
                         isTruncated = true
@@ -538,7 +724,7 @@ class MediaStoreAccessManager(
             return MediaStoreQueryResult(
                 items = items,
                 isTruncated = isTruncated,
-                error = null
+                error = if (missingMediaId) "MediaStore returned a row without a stable _ID; enumeration is incomplete." else null
             )
         }
     }

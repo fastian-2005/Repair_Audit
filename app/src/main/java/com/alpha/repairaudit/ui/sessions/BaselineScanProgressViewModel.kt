@@ -9,11 +9,13 @@ import com.alpha.repairaudit.core.model.FileScanItem
 import com.alpha.repairaudit.core.model.MonitoringCommandResult
 import com.alpha.repairaudit.core.model.RecordScope
 import com.alpha.repairaudit.core.model.RepairSession
+import com.alpha.repairaudit.core.model.RecordReference
 import com.alpha.repairaudit.core.model.ReportCoverage
 import com.alpha.repairaudit.core.model.ScanRun
 import com.alpha.repairaudit.core.model.ScanStatus
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.SessionStatus
+import com.alpha.repairaudit.core.model.SourceRecordType
 import com.alpha.repairaudit.core.model.TargetScanStatus
 import com.alpha.repairaudit.core.repository.EvidenceRepository
 import com.alpha.repairaudit.core.repository.FileInventoryRepository
@@ -49,6 +51,7 @@ data class BaselineScanProgressUiState(
     val progress: BaselineScanProgress? = null,
     val receipt: BaselineFileMediaReceipt? = null,
     val partialConfirmedByOwner: Boolean = false,
+    val partialConfirmationScanRunId: String? = null,
     val reportCoverage: ReportCoverage = ReportCoverage.COMPLETE_SELECTED_SCOPE,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -71,7 +74,11 @@ data class BaselineScanProgressUiState(
     val canRetryBaseline: Boolean
         get() = !isLoading &&
             !isProcessingAction &&
-            session?.status == SessionStatus.PREPARING
+            session?.status == SessionStatus.PREPARING &&
+            baselineRun != null &&
+            hasPartialFailures &&
+            partialConfirmedByOwner &&
+            partialConfirmationScanRunId == baselineRun.id
 }
 
 /**
@@ -149,11 +156,18 @@ class BaselineScanProgressViewModel(
 
                                 val baselineRun = resolveBaselineRun(session, scans)
                                 val items = baselineRun?.let { fileInventoryRepository.getFileItems(it.id) }.orEmpty()
-                                val partialConfirmed = evidenceList.any {
-                                    it.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] == "true"
+                                val partialConfirmation = baselineRun?.let { run ->
+                                    evidenceList.firstOrNull {
+                                        it.id == BaselineReceiptGenerator.partialConfirmationEvidenceId(run.id) &&
+                                            it.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] == "true" &&
+                                            it.sourceReference == RecordReference(SourceRecordType.SCAN_RUN, run.id)
+                                    }
                                 }
+                                val partialConfirmed = partialConfirmation != null
 
-                                val resolvedProgress = liveProgress ?: baselineRun?.let { run ->
+                                val resolvedProgress = liveProgress
+                                    ?.takeIf { it.sessionId == session?.id && it.scanRunId == baselineRun?.id }
+                                    ?: baselineRun?.let { run ->
                                     reconstructProgressFromRun(session, run, items)
                                 }
 
@@ -197,6 +211,7 @@ class BaselineScanProgressViewModel(
                                     progress = resolvedProgress,
                                     receipt = receipt,
                                     partialConfirmedByOwner = partialConfirmed,
+                                    partialConfirmationScanRunId = if (partialConfirmed) baselineRun?.id else null,
                                     reportCoverage = resolvedCoverage,
                                     isPartialConfirmationDialogVisible = current.isPartialConfirmationDialogVisible &&
                                         !partialConfirmed
@@ -216,13 +231,13 @@ class BaselineScanProgressViewModel(
     }
 
     /**
-     * Opens the explicit confirmation dialog required before proceeding with a partial baseline (B6.7).
+     * Opens the confirmation dialog that authorizes a retry, never acceptance of partial coverage.
      */
     fun onRequestPartialBaselineProceed() {
         val state = _uiState.value
         if (!state.canProceedWithPartialBaseline) {
             _uiState.value = state.copy(
-                errorMessage = "Partial baseline proceed confirmation is only available when a partial baseline scan has completed."
+                errorMessage = "Retry confirmation is only available when an incomplete baseline scan has completed."
             )
             return
         }
@@ -238,10 +253,8 @@ class BaselineScanProgressViewModel(
     }
 
     /**
-     * Confirms proceeding with the partial baseline (B6.7):
-     * 1. Records an immutable owner confirmation [EvidenceRecord] marking report coverage [ReportCoverage.PARTIAL].
-     * 2. Notifies Member A's [MonitoringController.continuePartialBaselineAfterOwnerConfirmation].
-     * 3. Generates & persists the updated [BaselineFileMediaReceipt] with [ReportCoverage.PARTIAL].
+     * Records confirmation for this scan and asks the controller to retry/reconcile the baseline.
+     * The session is only started when the controller returns an ACTIVE session.
      */
     fun onConfirmPartialBaselineProceed() {
         val state = _uiState.value
@@ -249,7 +262,7 @@ class BaselineScanProgressViewModel(
         val baselineRunId = state.baselineRun?.id ?: return
         if (!state.isPartialConfirmationDialogVisible) {
             _uiState.value = state.copy(
-                errorMessage = "Explicit owner confirmation is required before proceeding with a partial baseline."
+                errorMessage = "Explicit owner confirmation is required before retrying an incomplete baseline."
             )
             return
         }
@@ -267,44 +280,60 @@ class BaselineScanProgressViewModel(
                 val limitations = state.progress?.errors
                     ?.map { "${it.targetName}: ${it.message}" }
                     .orEmpty()
-                    .ifEmpty { listOf("Partial baseline confirmed by device owner; missing/unhashed files remain unverified.") }
+                    .ifEmpty { listOf(                    "Owner authorized a retry after an incomplete baseline; missing/unhashed files remain unverified.") }
 
                 receiptGenerator.recordPartialBaselineConfirmation(
                     sessionId = sessionId,
                     baselineScanRunId = baselineRunId,
                     limitations = limitations
-                )
+                ) ?: throw IllegalStateException("The selected baseline scan is no longer available.")
+
+                val latestBaseline = fileInventoryRepository.getBaselineScan(sessionId)
+                if (latestBaseline?.id != baselineRunId) {
+                    throw IllegalStateException("The baseline changed before confirmation could be applied. Review the current baseline and confirm it separately.")
+                }
 
                 val controllerResult = monitoringController.continuePartialBaselineAfterOwnerConfirmation(
                     sessionId = sessionId,
                     ownerConfirmed = true
                 )
 
-                val updatedReceipt = receiptGenerator.generate(
-                    sessionId = sessionId,
-                    persistEvidence = true
-                )?.copy(
-                    scanCoverage = ReportCoverage.PARTIAL,
-                    partialBaselineConfirmedByOwner = true
-                )
-
-                val statusMsg = when (controllerResult) {
-                    is MonitoringCommandResult.Success ->
-                        "Owner confirmed partial baseline. Report coverage is marked PARTIAL."
-                    is MonitoringCommandResult.Rejected ->
-                        "Partial baseline confirmation recorded (Report coverage marked PARTIAL). ${controllerResult.message ?: ""}".trim()
+                when (controllerResult) {
+                    is MonitoringCommandResult.Success -> {
+                        val returnedSession = controllerResult.session
+                            ?: sessionRepository.getSession(sessionId)
+                        val active = returnedSession?.status == SessionStatus.ACTIVE
+                        val presentation = returnedSession?.let {
+                            loadBaselinePresentation(sessionId, it)
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            isProcessingAction = false,
+                            session = returnedSession,
+                            baselineRun = presentation?.baselineRun,
+                            progress = presentation?.progress,
+                            partialConfirmedByOwner = presentation?.partialConfirmedByOwner == true,
+                            partialConfirmationScanRunId = presentation?.partialConfirmationScanRunId,
+                            receipt = presentation?.receipt,
+                            reportCoverage = presentation?.reportCoverage
+                                ?: _uiState.value.reportCoverage,
+                            statusMessage = if (active) {
+                                "A complete selected-scope baseline is available and the session is ACTIVE. Coverage: ${presentation?.reportCoverage?.name ?: "not yet available"}."
+                            } else {
+                                "Retry authorization for baseline $baselineRunId was recorded, but no complete selected-scope baseline was produced. Session remains ${returnedSession?.status?.name ?: "PREPARING"} and monitoring has not started."
+                            }
+                        )
+                    }
+                    is MonitoringCommandResult.Rejected -> {
+                        _uiState.value = _uiState.value.copy(
+                            isProcessingAction = false,
+                            partialConfirmedByOwner = _uiState.value.baselineRun?.id == baselineRunId,
+                            partialConfirmationScanRunId = if (
+                                _uiState.value.baselineRun?.id == baselineRunId
+                            ) baselineRunId else null,
+                            errorMessage = "Retry authorization for baseline $baselineRunId was recorded, but monitoring did not start: ${controllerResult.message ?: controllerResult.reason.name}"
+                        )
+                    }
                 }
-
-                _uiState.value = _uiState.value.copy(
-                    isProcessingAction = false,
-                    partialConfirmedByOwner = true,
-                    reportCoverage = ReportCoverage.PARTIAL,
-                    receipt = updatedReceipt ?: _uiState.value.receipt?.copy(
-                        scanCoverage = ReportCoverage.PARTIAL,
-                        partialBaselineConfirmedByOwner = true
-                    ),
-                    statusMessage = statusMsg
-                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (ex: Exception) {
@@ -320,8 +349,16 @@ class BaselineScanProgressViewModel(
      * Triggers Member A's baseline retry workflow with explicit owner confirmation.
      */
     fun onRetryBaselineScan() {
-        val sessionId = _uiState.value.session?.id ?: return
+        val state = _uiState.value
+        val sessionId = state.session?.id ?: return
+        val baselineRunId = state.baselineRun?.id ?: return
         if (_uiState.value.isProcessingAction) return
+        if (!state.canRetryBaseline) {
+            _uiState.value = state.copy(
+                errorMessage = "Retry requires an owner confirmation for the current partial baseline scan."
+            )
+            return
+        }
 
         _uiState.value = _uiState.value.copy(
             isProcessingAction = true,
@@ -330,6 +367,17 @@ class BaselineScanProgressViewModel(
         )
         scope.launch {
             try {
+                val confirmation = evidenceRepository.getEvidenceById(
+                    BaselineReceiptGenerator.partialConfirmationEvidenceId(baselineRunId)
+                )
+                if (
+                    confirmation == null ||
+                    confirmation.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] != "true" ||
+                    confirmation.sourceReference != RecordReference(SourceRecordType.SCAN_RUN, baselineRunId) ||
+                    fileInventoryRepository.getBaselineScan(sessionId)?.id != baselineRunId
+                ) {
+                    throw IllegalStateException("The current baseline has not been confirmed for retry.")
+                }
                 when (
                     val result = monitoringController.continuePartialBaselineAfterOwnerConfirmation(
                         sessionId = sessionId,
@@ -337,14 +385,25 @@ class BaselineScanProgressViewModel(
                     )
                 ) {
                     is MonitoringCommandResult.Success -> {
-                        val updatedReceipt = receiptGenerator.generate(sessionId, persistEvidence = true)
+                        val returnedSession = result.session ?: sessionRepository.getSession(sessionId)
+                        val active = returnedSession?.status == SessionStatus.ACTIVE
+                        val presentation = returnedSession?.let {
+                            loadBaselinePresentation(sessionId, it)
+                        }
                         _uiState.value = _uiState.value.copy(
                             isProcessingAction = false,
-                            receipt = updatedReceipt ?: _uiState.value.receipt,
-                            statusMessage = if (result.session?.status == SessionStatus.ACTIVE) {
-                                "Baseline retry completed and session is now ACTIVE."
+                            session = returnedSession,
+                            baselineRun = presentation?.baselineRun,
+                            progress = presentation?.progress,
+                            partialConfirmedByOwner = presentation?.partialConfirmedByOwner == true,
+                            partialConfirmationScanRunId = presentation?.partialConfirmationScanRunId,
+                            receipt = presentation?.receipt,
+                            reportCoverage = presentation?.reportCoverage
+                                ?: _uiState.value.reportCoverage,
+                            statusMessage = if (active) {
+                                "A complete selected-scope baseline is available and the session is ACTIVE. Coverage: ${presentation?.reportCoverage?.name ?: "not yet available"}."
                             } else {
-                                "Baseline retry finished; review scan coverage and errors."
+                                "The retry did not produce a complete selected-scope baseline. Session remains ${returnedSession?.status?.name ?: "not active"} and has not started."
                             }
                         )
                     }
@@ -387,16 +446,11 @@ class BaselineScanProgressViewModel(
                         errorMessage = "Baseline scan must finish before generating a baseline receipt."
                     )
                 } else {
-                    val effectiveCoverage = if (_uiState.value.partialConfirmedByOwner) {
-                        ReportCoverage.PARTIAL
-                    } else {
-                        receipt.scanCoverage
-                    }
                     _uiState.value = _uiState.value.copy(
                         isProcessingAction = false,
-                        receipt = receipt.copy(scanCoverage = effectiveCoverage),
-                        reportCoverage = effectiveCoverage,
-                        statusMessage = "Baseline receipt ${receipt.receiptId} generated and linked to EvidenceRepository (${effectiveCoverage.name})."
+                        receipt = receipt,
+                        reportCoverage = receipt.scanCoverage,
+                        statusMessage = "Baseline receipt ${receipt.receiptId} generated and linked to EvidenceRepository (${receipt.scanCoverage.name})."
                     )
                 }
             } catch (ce: CancellationException) {
@@ -412,12 +466,70 @@ class BaselineScanProgressViewModel(
 
     private fun resolveBaselineRun(session: RepairSession?, scans: List<ScanRun>): ScanRun? {
         val explicitId = session?.baselineScanId
-        if (!explicitId.isNullOrBlank()) {
-            scans.firstOrNull { it.id == explicitId }?.let { return it }
-        }
-        return scans
+        val explicit = scans.firstOrNull { it.id == explicitId }
+        val latest = scans
             .filter { it.type == ScanType.BASELINE }
-            .maxByOrNull { it.requestedAtEpochMillis }
+            .maxWithOrNull(
+                compareBy<ScanRun> { it.requestedAtEpochMillis }
+                    .thenBy { if (it.status == ScanStatus.PENDING) Long.MAX_VALUE else it.startedAtEpochMillis ?: Long.MIN_VALUE }
+                    .thenBy { it.endedAtEpochMillis ?: Long.MIN_VALUE }
+            )
+        return if (session?.status == SessionStatus.PREPARING) {
+            latest ?: explicit
+        } else {
+            explicit ?: latest
+        }
+    }
+
+    private suspend fun loadBaselinePresentation(
+        sessionId: String,
+        session: RepairSession
+    ): BaselinePresentation {
+        val baselineRun = resolveBaselineRun(session, fileInventoryRepository.getScans(sessionId))
+        val items = baselineRun?.let { fileInventoryRepository.getFileItems(it.id) }.orEmpty()
+        val evidenceList = evidenceRepository.getEvidence(RecordScope.Session(sessionId))
+        val partialConfirmed = baselineRun?.let { run ->
+            evidenceList.any {
+                it.id == BaselineReceiptGenerator.partialConfirmationEvidenceId(run.id) &&
+                    it.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] == "true" &&
+                    it.sourceReference == RecordReference(SourceRecordType.SCAN_RUN, run.id)
+            }
+        } == true
+        val liveProgress = scanProgressTracker.getProgress(sessionId)
+            ?.takeIf { it.sessionId == sessionId && it.scanRunId == baselineRun?.id }
+        val progress = liveProgress ?: baselineRun?.let {
+            reconstructProgressFromRun(session, it, items)
+        }
+        val receipt = if (baselineRun?.endedAtEpochMillis != null) {
+            val isActive = session.status == SessionStatus.ACTIVE
+            if (isActive) {
+                receiptGenerator.generate(sessionId, persistEvidence = true)
+            } else {
+                BaselineReceiptGenerator.buildReceipt(
+                    sessionTargets = session.configuration.scanTargets,
+                    baselineRun = baselineRun,
+                    items = items,
+                    generatedAtEpochMillis = baselineRun.endedAtEpochMillis,
+                    partialBaselineConfirmedByOwner = partialConfirmed,
+                    evidenceRecordId = evidenceList.firstOrNull {
+                        it.id == BaselineReceiptGenerator.receiptEvidenceId(baselineRun.id) ||
+                            it.id == BaselineReceiptGenerator.partialConfirmationEvidenceId(baselineRun.id)
+                    }?.id
+                )
+            }
+        } else {
+            null
+        }
+        val coverage = receipt?.scanCoverage ?: progress?.reportCoverage
+            ?: ReportCoverage.COMPLETE_SELECTED_SCOPE
+        return BaselinePresentation(
+            baselineRun = baselineRun,
+            progress = progress,
+            partialConfirmedByOwner = partialConfirmed,
+            partialConfirmationScanRunId = if (partialConfirmed) baselineRun?.id else null,
+            receipt = receipt,
+            reportCoverage = coverage
+        )
     }
 
     private fun reconstructProgressFromRun(
@@ -488,6 +600,15 @@ class BaselineScanProgressViewModel(
             val evidenceList: List<EvidenceRecord>
         ) : ObservedScanPayload
     }
+
+    private data class BaselinePresentation(
+        val baselineRun: ScanRun?,
+        val progress: BaselineScanProgress?,
+        val partialConfirmedByOwner: Boolean,
+        val partialConfirmationScanRunId: String?,
+        val receipt: BaselineFileMediaReceipt?,
+        val reportCoverage: ReportCoverage
+    )
 
     class Factory(
         private val monitoringController: MonitoringController,

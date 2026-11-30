@@ -12,6 +12,7 @@ import com.alpha.repairaudit.core.model.ScanTarget
 import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.core.model.TargetScanOutcome
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaCategory
 import com.alpha.repairaudit.monitoring.files.mediastore.MediaStoreAccessManager
 import kotlinx.coroutines.CancellationException
@@ -64,7 +65,7 @@ class FileInventoryEngine(
     private val incrementalScanner: IncrementalScanner = IncrementalScanner(),
     private val incrementalPolicy: IncrementalScanPolicy = IncrementalScanPolicy(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val mediaStoreLimit: Int = 10_000
+    private val mediaStoreLimit: Int = Int.MAX_VALUE
 ) {
 
     /**
@@ -244,7 +245,8 @@ class FileInventoryEngine(
                         status = activeOutcomeStatus,
                         enumeratedCount = activeItems.size,
                         hashedCount = activeHashed,
-                        details = activeCancelMsg
+                        details = activeCancelMsg,
+                        accessCoverage = TargetAccessCoverage.UNKNOWN
                     )
                     targetOutcomes.add(activeOutcome)
                     targetSummaries.add(
@@ -276,7 +278,8 @@ class FileInventoryEngine(
                             status = TargetScanStatus.UNAVAILABLE,
                             enumeratedCount = 0,
                             hashedCount = 0,
-                            details = msg
+                            details = msg,
+                            accessCoverage = TargetAccessCoverage.UNKNOWN
                         )
                         targetOutcomes.add(outcome)
                         targetSummaries.add(
@@ -392,7 +395,9 @@ class FileInventoryEngine(
         val scanResult = FileScanResult(run = run, items = collectedItems)
         val terminalCoverage = when {
             terminalStatus == ScanStatus.FAILED && totalEnumerated == 0 -> ReportCoverage.UNAVAILABLE
-            terminalStatus == ScanStatus.COMPLETED && accumulatedFailed == 0 -> ReportCoverage.COMPLETE_SELECTED_SCOPE
+            terminalStatus == ScanStatus.COMPLETED &&
+                run.isCompleteSelectedScope &&
+                accumulatedFailed == 0 -> ReportCoverage.COMPLETE_SELECTED_SCOPE
             else -> ReportCoverage.PARTIAL
         }
         val terminalPhase = when (terminalStatus) {
@@ -480,7 +485,8 @@ class FileInventoryEngine(
                     status = TargetScanStatus.UNAVAILABLE,
                     enumeratedCount = 0,
                     hashedCount = 0,
-                    details = detail
+                    details = detail,
+                    accessCoverage = TargetAccessCoverage.UNAVAILABLE
                 )
                 TargetExecutionOutput(
                     outcome = outcome,
@@ -522,7 +528,8 @@ class FileInventoryEngine(
                     status = TargetScanStatus.UNAVAILABLE,
                     enumeratedCount = 0,
                     hashedCount = 0,
-                    details = reason
+                    details = reason,
+                    accessCoverage = TargetAccessCoverage.UNAVAILABLE
                 )
                 return TargetExecutionOutput(
                     outcome = outcome,
@@ -636,7 +643,12 @@ class FileInventoryEngine(
                 status = outcomeStatus,
                 enumeratedCount = items.size,
                 hashedCount = hashedCount,
-                details = detail
+                details = detail,
+                accessCoverage = if (enumResult.isComplete) {
+                    TargetAccessCoverage.COMPLETE
+                } else {
+                    TargetAccessCoverage.UNKNOWN
+                }
             )
             TargetExecutionOutput(
                 outcome = outcome,
@@ -660,7 +672,8 @@ class FileInventoryEngine(
                 status = TargetScanStatus.FAILED,
                 enumeratedCount = 0,
                 hashedCount = 0,
-                details = detail
+                details = detail,
+                accessCoverage = TargetAccessCoverage.UNKNOWN
             )
             TargetExecutionOutput(
                 outcome = outcome,
@@ -693,7 +706,8 @@ class FileInventoryEngine(
                 status = TargetScanStatus.UNAVAILABLE,
                 enumeratedCount = 0,
                 hashedCount = 0,
-                details = "Unsupported MediaStore target type."
+                details = "Unsupported MediaStore target type.",
+                accessCoverage = TargetAccessCoverage.UNAVAILABLE
             ).let { outcome ->
                 TargetExecutionOutput(
                     outcome = outcome,
@@ -717,6 +731,7 @@ class FileInventoryEngine(
             val scanResult = mediaStoreAccessManager.scanCategoryWithHashes(
                 category = category,
                 limit = mediaStoreLimit,
+                pageSize = 250,
                 priorHashProvider = { mediaItem ->
                     val candidate = IncrementalCandidate(
                         targetId = target.id,
@@ -785,18 +800,23 @@ class FileInventoryEngine(
                 items.isNotEmpty() || scanResult.isTruncated -> TargetScanStatus.PARTIAL
                 else -> TargetScanStatus.UNAVAILABLE
             }
-            val detail = if (outcomeStatus == TargetScanStatus.COMPLETE) {
-                null
-            } else {
-                scanResult.errors.joinToString("; ")
-                    .ifBlank { "MediaStore scan for ${category.name} was incomplete or unavailable." }
-            }
+            val detail = buildList {
+                if (outcomeStatus != TargetScanStatus.COMPLETE) {
+                    add(scanResult.errors.joinToString("; ")
+                        .ifBlank { "MediaStore scan for ${category.name} was incomplete or unavailable." })
+                }
+                if (scanResult.accessCoverage == TargetAccessCoverage.PARTIAL) {
+                    add("MediaStore enumeration succeeded for user-selected items only; category access coverage is PARTIAL.")
+                }
+                addAll(scanResult.consistencyWarnings)
+            }.joinToString("; ").ifBlank { null }
             val outcome = TargetScanOutcome(
                 targetId = target.id,
                 status = outcomeStatus,
                 enumeratedCount = items.size,
                 hashedCount = hashedCount,
-                details = detail
+                details = detail,
+                accessCoverage = scanResult.accessCoverage
             )
             TargetExecutionOutput(
                 outcome = outcome,
@@ -820,7 +840,8 @@ class FileInventoryEngine(
                 status = TargetScanStatus.FAILED,
                 enumeratedCount = 0,
                 hashedCount = 0,
-                details = detail
+                details = detail,
+                accessCoverage = TargetAccessCoverage.UNKNOWN
             )
             TargetExecutionOutput(
                 outcome = outcome,
@@ -847,7 +868,7 @@ class FileInventoryEngine(
         if (isTerminal && discoveredCount == 0 && errors.isNotEmpty()) {
             return ReportCoverage.UNAVAILABLE
         }
-        return if (errors.isNotEmpty() || failedCount > 0) {
+        return if (!isTerminal || errors.isNotEmpty() || failedCount > 0) {
             ReportCoverage.PARTIAL
         } else {
             ReportCoverage.COMPLETE_SELECTED_SCOPE

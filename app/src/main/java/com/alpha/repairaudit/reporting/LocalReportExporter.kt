@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -34,7 +35,8 @@ class LocalReportExporter(
     private val assembler: AuditReportAssembler = AuditReportAssembler(fileInventoryRepository = fileInventoryRepository),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val idGenerator: () -> String = { UUID.randomUUID().toString() }
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val fileBytesReader: (File) -> ByteArray = { it.readBytes() }
 ) {
 
     fun observeSessions() = sessionRepository.observeSessions()
@@ -76,6 +78,11 @@ class LocalReportExporter(
             }
             val outFile = File(reportsDir, "repair-audit-${sanitizeFileName(sessionId)}-$exportedAt.$extension")
             outFile.writeBytes(payloadBytes)
+            val verification = verifyWrittenBytes(
+                expectedSha256 = sha256,
+                exportedAtEpochMillis = exportedAt,
+                openInputStream = { fileBytesReader(outFile).inputStream() }
+            )
 
             val summary = assembler.buildSummaryForPersistence(reportData, document)
             if (reportData.summary == null) {
@@ -89,8 +96,8 @@ class LocalReportExporter(
                 format = format,
                 destinationUri = outFile.toURI().toString(),
                 sha256 = sha256,
-                verificationStatus = VerificationStatus.VERIFIED,
-                verifiedAtEpochMillis = exportedAt
+                verificationStatus = verification.status,
+                verifiedAtEpochMillis = verification.verifiedAtEpochMillis
             )
             reportDataProvider.saveExportMetadata(metadata)
 
@@ -116,7 +123,8 @@ class LocalReportExporter(
         sessionId: String,
         format: ReportExportFormat,
         destinationUri: String,
-        openOutputStream: () -> OutputStream?
+        openOutputStream: () -> OutputStream?,
+        openInputStream: (() -> InputStream?)? = null
     ): LocalExportResult = withContext(ioDispatcher) {
         try {
             val reportData = reportDataProvider.getReportData(sessionId)
@@ -132,6 +140,11 @@ class LocalReportExporter(
                 output.write(payloadBytes)
                 output.flush()
             }
+            val verification = verifyWrittenBytes(
+                expectedSha256 = sha256,
+                exportedAtEpochMillis = exportedAt,
+                openInputStream = openInputStream
+            )
 
             val summary = assembler.buildSummaryForPersistence(reportData, document)
             if (reportData.summary == null) {
@@ -145,8 +158,8 @@ class LocalReportExporter(
                 format = format,
                 destinationUri = destinationUri,
                 sha256 = sha256,
-                verificationStatus = VerificationStatus.VERIFIED,
-                verifiedAtEpochMillis = exportedAt
+                verificationStatus = verification.status,
+                verifiedAtEpochMillis = verification.verifiedAtEpochMillis
             )
             reportDataProvider.saveExportMetadata(metadata)
 
@@ -177,6 +190,35 @@ class LocalReportExporter(
 
     private fun sanitizeFileName(raw: String): String =
         raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    private fun verifyWrittenBytes(
+        expectedSha256: String,
+        exportedAtEpochMillis: Long,
+        openInputStream: (() -> InputStream?)?
+    ): VerificationResult {
+        if (openInputStream == null) {
+            return VerificationResult(VerificationStatus.NOT_PERFORMED, null)
+        }
+        return try {
+            val stream = openInputStream()
+                ?: return VerificationResult(VerificationStatus.UNAVAILABLE, null)
+            val actualSha256 = stream.use { sha256Hex(it.readBytes()) }
+            if (actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                VerificationResult(VerificationStatus.VERIFIED, exportedAtEpochMillis)
+            } else {
+                VerificationResult(VerificationStatus.FAILED, null)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            VerificationResult(VerificationStatus.UNAVAILABLE, null)
+        }
+    }
+
+    private data class VerificationResult(
+        val status: VerificationStatus,
+        val verifiedAtEpochMillis: Long?
+    )
 
     companion object {
         fun sha256Hex(bytes: ByteArray): String {

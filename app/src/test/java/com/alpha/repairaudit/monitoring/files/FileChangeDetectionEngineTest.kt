@@ -40,14 +40,16 @@ class FileChangeDetectionEngineTest {
         targetId: String = safTarget.id,
         displayName: String = "$id.txt",
         documentUri: String? = "content://$targetId/$displayName",
-        providerItemId: String? = id,
+        providerItemId: String? = null,
         mimeType: String? = "text/plain",
         sizeBytes: Long? = 100L,
         modifiedAt: Long? = 1_000L,
         sha256: String? = "a".repeat(64),
         hashStatus: FileHashStatus = FileHashStatus.SUCCESS,
         accessStatus: FileAccessStatus = FileAccessStatus.READABLE,
-        details: String? = null
+        details: String? = null,
+        relativePath: String? = null,
+        location: String? = null
     ): FileScanItem = FileScanItem(
         id = id,
         scanRunId = scanRunId,
@@ -69,7 +71,9 @@ class FileChangeDetectionEngineTest {
             EvidenceClassification.UNAVAILABLE
         },
         details = details,
-        providerItemId = providerItemId
+        providerItemId = providerItemId,
+        relativePath = relativePath,
+        location = location
     )
 
     private fun scanResult(
@@ -99,6 +103,146 @@ class FileChangeDetectionEngineTest {
     )
 
     @Test
+    fun disappearingFileInChildOnlyDoesNotInflateRemovalWhenParentStillCompletes() {
+        val parent = safTarget.copy(
+            uri = "content://com.android.externalstorage.documents/tree/primary%3ADocuments"
+        )
+        val child = ScanTarget(
+            id = "saf-work",
+            type = ScanTargetType.SAF_FOLDER,
+            displayName = "Work",
+            uri = "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FWork"
+        )
+        val digest = "8".repeat(64)
+        val sharedItem = item(
+            id = "shared",
+            scanRunId = "base",
+            targetId = child.id,
+            displayName = "work.txt",
+            documentUri = "content://docs/tree/document/primary%3ADocuments%2FWork%2Fwork.txt",
+            providerItemId = "work.txt",
+            sha256 = digest
+        )
+        val base = scanResult(
+            "base",
+            ScanType.BASELINE,
+            outcomes = listOf(
+                TargetScanOutcome(parent.id, TargetScanStatus.COMPLETE, 1, 1),
+                TargetScanOutcome(child.id, TargetScanStatus.COMPLETE, 1, 1)
+            ),
+            items = listOf(
+                sharedItem.copy(id = "parent-base", targetId = parent.id, scanRunId = "base"),
+                sharedItem
+            )
+        )
+        val current = scanResult(
+            "periodic",
+            ScanType.PERIODIC,
+            outcomes = listOf(
+                TargetScanOutcome(parent.id, TargetScanStatus.COMPLETE, 1, 1),
+                TargetScanOutcome(child.id, TargetScanStatus.COMPLETE, 0, 0)
+            ),
+            items = listOf(sharedItem.copy(id = "parent-current", scanRunId = "periodic", targetId = parent.id)),
+            endedAt = 20_000L
+        )
+
+        val analysis = engine.analyze(listOf(parent, child), base, current)
+
+        assertEquals(0, analysis.likelyRemovedCount)
+        assertFalse(analysis.repositoryFindings.any { it.type == FileChangeType.REMOVED })
+    }
+
+    @Test
+    fun crossProviderIdenticalBytesProducesUncertaintyNotDuplicate() {
+        val hash = "9".repeat(64)
+        val safItem = item(
+            id = "saf-copy",
+            scanRunId = "periodic",
+            targetId = safTarget.id,
+            displayName = "copy.bin",
+            documentUri = "content://docs/tree/document/copy.bin",
+            providerItemId = "copy-bin",
+            sha256 = hash
+        )
+        val mediaItem = item(
+            id = "media-copy",
+            scanRunId = "periodic",
+            targetId = mediaTarget.id,
+            displayName = "copy.bin",
+            documentUri = "content://media/external/images/media/42",
+            providerItemId = "42",
+            sha256 = hash
+        )
+        val base = scanResult(
+            "base",
+            ScanType.BASELINE,
+            outcomes = listOf(
+                TargetScanOutcome(safTarget.id, TargetScanStatus.COMPLETE, 1, 1),
+                TargetScanOutcome(mediaTarget.id, TargetScanStatus.COMPLETE, 1, 1)
+            ),
+            items = listOf(safItem.copy(id = "base-saf", scanRunId = "base"), mediaItem.copy(id = "base-media", scanRunId = "base"))
+        )
+        val current = scanResult(
+            "periodic",
+            ScanType.PERIODIC,
+            outcomes = listOf(
+                TargetScanOutcome(safTarget.id, TargetScanStatus.COMPLETE, 1, 1),
+                TargetScanOutcome(mediaTarget.id, TargetScanStatus.COMPLETE, 1, 1)
+            ),
+            items = listOf(safItem, mediaItem),
+            endedAt = 20_000L
+        )
+
+        val analysis = engine.analyze(listOf(safTarget, mediaTarget), base, current)
+
+        assertTrue(analysis.duplicateGroups.isEmpty())
+        assertTrue(analysis.repositoryFindings.any {
+            it.type == FileChangeType.UNAVAILABLE &&
+                it.explanation.contains("cross-provider")
+        })
+    }
+
+    @Test
+    fun detectDuplicates_deduplicatesOverlappingRepresentationButPreservesDistinctCopies() {
+        val hash = "e".repeat(64)
+        val overlappingParent = item(
+            id = "parent-copy",
+            scanRunId = "scan",
+            targetId = safTarget.id,
+            displayName = "same.txt",
+            documentUri = "content://docs/tree/parent/document/same.txt",
+            providerItemId = "provider-same",
+            sha256 = hash
+        )
+        val overlappingChild = item(
+            id = "child-copy",
+            scanRunId = "scan",
+            targetId = safTarget.id,
+            displayName = "same.txt",
+            documentUri = "content://docs/tree/child/document/same.txt",
+            providerItemId = "provider-same",
+            sha256 = hash
+        )
+        val genuineCopy = item(
+            id = "genuine-copy",
+            scanRunId = "scan",
+            targetId = safTarget.id,
+            displayName = "other.txt",
+            documentUri = "content://docs/tree/document/other.txt",
+            providerItemId = "other.txt",
+            sha256 = hash
+        )
+
+        val groups = engine.detectDuplicates(
+            listOf(overlappingParent, overlappingChild, genuineCopy),
+            mapOf(safTarget.id to "Documents", mediaTarget.id to "Images")
+        )
+
+        assertEquals(1, groups.size)
+        assertEquals(2, groups.single().entries.size)
+    }
+
+    @Test
     fun detectDuplicates_findsCopiesWithinAndAcrossTargetsWithNamesAndLocations() {
         val dupHash = "b".repeat(64)
         val uniqueHash = "c".repeat(64)
@@ -116,9 +260,9 @@ class FileChangeDetectionEngineTest {
             item(
                 id = "i2",
                 scanRunId = "base",
-                targetId = mediaTarget.id,
+                targetId = safTarget.id,
                 displayName = "invoice_copy.pdf",
-                documentUri = "content://media/external/images/media/55",
+                documentUri = "content://docs/tree/document/primary%3ADocuments%2FCopies%2Finvoice_copy.pdf",
                 sizeBytes = 2048L,
                 sha256 = dupHash,
                 details = "relativePath=Download/Copies/"
@@ -142,7 +286,7 @@ class FileChangeDetectionEngineTest {
         assertEquals(dupHash, group.sha256)
         assertEquals(2, group.entries.size)
         assertTrue(group.entries.any { it.displayName == "invoice.pdf" && it.location.contains("Documents/Work/invoice.pdf") })
-        assertTrue(group.entries.any { it.displayName == "invoice_copy.pdf" && it.location == "Images (invoice_copy.pdf)" })
+        assertTrue(group.entries.any { it.displayName == "invoice_copy.pdf" && it.location.contains("Copies/invoice_copy.pdf") })
     }
 
     @Test
@@ -164,6 +308,49 @@ class FileChangeDetectionEngineTest {
         assertTrue(result.modifications.isEmpty())
         assertTrue(result.likelyMovesOrRenames.isEmpty())
         assertEquals(1, result.duplicateGroups.size)
+    }
+
+    @Test
+    fun analyze_sameMediaStoreIdWithRelativePathChangeIsInPlaceMoveNotModification() {
+        val digest = "f".repeat(64)
+        val baseItem = item(
+            id = "base-photo",
+            scanRunId = "base",
+            targetId = mediaTarget.id,
+            displayName = "photo.jpg",
+            documentUri = "content://media/external/images/media/77",
+            providerItemId = "77",
+            relativePath = "DCIM/Camera/",
+            location = "DCIM/Camera/photo.jpg",
+            sha256 = digest
+        )
+        val currentItem = baseItem.copy(
+            id = "current-photo",
+            scanRunId = "periodic",
+            relativePath = "Pictures/Archived/",
+            location = "Pictures/Archived/photo.jpg"
+        )
+        val base = scanResult(
+            "base",
+            ScanType.BASELINE,
+            outcomes = listOf(TargetScanOutcome(mediaTarget.id, TargetScanStatus.COMPLETE, 1, 1)),
+            items = listOf(baseItem)
+        )
+        val current = scanResult(
+            "periodic",
+            ScanType.PERIODIC,
+            outcomes = listOf(TargetScanOutcome(mediaTarget.id, TargetScanStatus.COMPLETE, 1, 1)),
+            items = listOf(currentItem),
+            endedAt = 20_000L
+        )
+
+        val analysis = engine.analyze(listOf(mediaTarget), base, current)
+
+        assertEquals(1, analysis.likelyMovesOrRenames.size)
+        assertTrue(analysis.modifications.isEmpty())
+        val move = analysis.likelyMovesOrRenames.single()
+        assertEquals("DCIM/Camera/photo.jpg", move.beforeLocation)
+        assertEquals("Pictures/Archived/photo.jpg", move.afterLocation)
     }
 
     @Test
@@ -214,15 +401,10 @@ class FileChangeDetectionEngineTest {
 
         val analysis = engine.analyze(listOf(safTarget, mediaTarget), base, current)
 
-        // B7.4 Addition
-        assertEquals(1, analysis.additions.size)
-        assertEquals("apk_drop.apk", analysis.additions.single().item.displayName)
-        assertTrue(analysis.additions.single().appearedSincePreviousScan)
-
-        // B7.5 Removal
-        assertEquals(1, analysis.removals.size)
-        assertEquals(RemovalClassification.LIKELY_REMOVED, analysis.removals.single().classification)
-        assertEquals("deleted.txt", analysis.removals.single().priorItem.displayName)
+        // Mixed SAF + MediaStore scope cannot prove that unmatched provider representations are new/deleted.
+        assertTrue(analysis.additions.isEmpty())
+        assertEquals(1, analysis.accessLostCount)
+        assertEquals(0, analysis.likelyRemovedCount)
 
         // B7.6 Modifications (1 content + 1 metadata-only)
         assertEquals(2, analysis.modifications.size)
@@ -235,18 +417,14 @@ class FileChangeDetectionEngineTest {
         assertEquals(ModificationKind.METADATA_ONLY_CHANGED, metaMod.kind)
         assertEquals(setOf(ChangedMetadataField.MODIFIED_TIMESTAMP), metaMod.changedFields)
 
-        // B7.7 Likely Move & Rename across targets
-        assertEquals(1, analysis.likelyMovesOrRenames.size)
-        val move = analysis.likelyMovesOrRenames.single()
-        assertEquals(MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED, move.kind)
-        assertTrue(move.isCrossTarget)
-        assertTrue(move.explanation.contains("not proven"))
+        // Hash-only matching is insufficient to identify a physical cross-provider move.
+        assertTrue(analysis.likelyMovesOrRenames.isEmpty())
+        assertTrue(analysis.repositoryFindings.any { it.type == FileChangeType.UNAVAILABLE })
 
-        // Repository findings match and include REMOVED since both scans have COMPLETE outcomes
-        assertTrue(analysis.repositoryFindings.any { it.type == FileChangeType.ADDED })
-        assertTrue(analysis.repositoryFindings.any { it.type == FileChangeType.REMOVED })
+        // Changes within the mixed provider scope are withheld rather than reported as confirmed.
+        assertFalse(analysis.repositoryFindings.any { it.type == FileChangeType.ADDED })
+        assertFalse(analysis.repositoryFindings.any { it.type == FileChangeType.REMOVED })
         assertTrue(analysis.repositoryFindings.any { it.type == FileChangeType.MODIFIED })
-        assertTrue(analysis.repositoryFindings.any { it.type == FileChangeType.LIKELY_MOVED_OR_RENAMED })
     }
 
     @Test
@@ -282,8 +460,8 @@ class FileChangeDetectionEngineTest {
 
         assertEquals(1, analysis.accessLostNotices.size)
         assertEquals(safTarget.id, analysis.accessLostNotices.single().targetId)
-        assertEquals(1, analysis.accessLostCount)
-        assertEquals(1, analysis.likelyRemovedCount)
+        assertEquals(2, analysis.accessLostCount)
+        assertEquals(0, analysis.likelyRemovedCount)
 
         // Because current.run.isCompleteSelectedScope is false, RoomFileInventoryRepository rejects FileChangeType.REMOVED
         assertFalse(analysis.repositoryFindings.any { it.type == FileChangeType.REMOVED })

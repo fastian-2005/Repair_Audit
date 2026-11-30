@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import com.alpha.repairaudit.core.model.FileAccessStatus
 import com.alpha.repairaudit.core.model.FileHashStatus
 import com.alpha.repairaudit.core.model.ScanTargetType
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.fake.FakeCursor
 import com.alpha.repairaudit.monitoring.files.FileAccessAndHasher
 import kotlinx.coroutines.CancellationException
@@ -23,6 +24,381 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class MediaStoreAccessManagerTest {
+
+    @Test
+    fun partialAccessNonTruncatedQuery_remainsPartialCoverageAndEnumerationComplete() = runBlocking {
+        val items = listOf(
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/1",
+                mediaId = "1",
+                displayName = "selected.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        )
+        val manager = MediaStoreAccessManager(
+            checkPermission = { it == Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED },
+            queryCategory = { _, _ -> MediaStoreQueryResult(items) },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+
+        val result = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100, pageSize = 250)
+        assertTrue(result.isEnumerationComplete)
+        assertFalse(result.isTruncated)
+        assertEquals(TargetAccessCoverage.PARTIAL, result.accessCoverage)
+        assertEquals(PermissionAccessLevel.PARTIAL, result.accessLevel)
+    }
+
+    @Test
+    fun paginatedQueryProcesses25000ItemsAndStopsAtEmptyPage() = runBlocking {
+        val allItems = (1..25_000).map { i ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$i",
+                mediaId = i.toString(),
+                displayName = "photo_$i.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+        val manager = MediaStoreAccessManager(
+            checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+            queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+            queryCategoryPage = { _, limit, offset ->
+                val page = allItems.drop(offset).take(limit)
+                MediaStoreQueryResult(
+                    items = page,
+                    isTruncated = false
+                )
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+
+        val result = manager.scanCategoryWithHashes(
+            MediaCategory.IMAGES,
+            limit = Int.MAX_VALUE,
+            pageSize = 250
+        )
+        assertEquals(25_000, result.totalItemsCount)
+        assertTrue(result.isEnumerationComplete)
+        assertTrue(result.isComplete)
+        assertFalse(result.isTruncated)
+    }
+
+    @Test
+    fun keysetPaginationProcessesExactPageMultiplesWithoutRepeatingFirstPage() = runBlocking {
+        val allItems = (1..25_000).map { i ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$i",
+                mediaId = i.toString(),
+                displayName = "photo_$i.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+        val manager = MediaStoreAccessManager(
+            checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+            queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            ioDispatcher = Dispatchers.Unconfined,
+            queryCategoryUpperBound = { _ -> MediaStoreQueryResult(listOf(allItems.last())) },
+            queryCategoryAfterId = { _, limit, afterId, upperBound ->
+                val after = afterId?.toLongOrNull() ?: 0L
+                val upper = upperBound.toLong()
+                MediaStoreQueryResult(allItems.filter {
+                    val id = it.mediaId!!.toLong()
+                    id > after && id <= upper
+                }.take(limit))
+            },
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+
+        val result = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 250)
+
+        assertEquals(25_000, result.totalItemsCount)
+        assertTrue(result.isEnumerationComplete)
+        assertTrue(result.isComplete)
+        assertEquals("25000", result.items.last().mediaId)
+    }
+
+    @Test
+    fun generationChangesDuringKeysetPaginationPreventCompleteEnumeration() = runBlocking {
+        suspend fun scanWithMutation(insertDuringScan: Boolean): MediaStoreScanResult {
+            val initialIds = if (insertDuringScan) listOf(1, 2, 4, 5) else (1..5).toList()
+            val items = initialIds.map { i ->
+                MediaStoreItem(
+                    documentUri = "content://media/external/images/media/$i",
+                    mediaId = i.toString(),
+                    displayName = "photo_$i.jpg",
+                    mimeType = "image/jpeg",
+                    sizeBytes = 10L,
+                    dateModifiedEpochMillis = 1700000000000L,
+                    category = MediaCategory.IMAGES
+                )
+            }.toMutableList()
+            var token = "version-1:generation-1"
+            var mutated = false
+            val manager = MediaStoreAccessManager(
+                checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+                queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+                fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+                parseUri = { TestUri(it) },
+                sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+                ioDispatcher = Dispatchers.Unconfined,
+                queryCategoryUpperBound = { _ -> MediaStoreQueryResult(listOf(items.last())) },
+                queryCategoryAfterId = { _, limit, afterId, upperBound ->
+                    val after = afterId?.toLongOrNull() ?: 0L
+                    val upper = upperBound.toLong()
+                    val page = items.filter {
+                        val id = it.mediaId!!.toLong()
+                        id > after && id <= upper
+                    }.take(limit)
+                    if (!mutated && afterId == null) {
+                        if (insertDuringScan) {
+                            items.add(
+                                MediaStoreItem(
+                                    documentUri = "content://media/external/images/media/3",
+                                    mediaId = "3",
+                                    displayName = "photo_3.jpg",
+                                    mimeType = "image/jpeg",
+                                    sizeBytes = 10L,
+                                    dateModifiedEpochMillis = 1700000000000L,
+                                    category = MediaCategory.IMAGES
+                                )
+                            )
+                        } else {
+                            items.removeAll { it.mediaId == "3" }
+                        }
+                        token = "version-1:generation-2"
+                        mutated = true
+                    }
+                    MediaStoreQueryResult(page)
+                },
+                mediaStoreConsistencyToken = { token }
+            )
+            return manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100, pageSize = 2)
+        }
+
+        val insertionResult = scanWithMutation(insertDuringScan = true)
+        val deletionResult = scanWithMutation(insertDuringScan = false)
+
+        assertFalse(insertionResult.isEnumerationComplete)
+        assertFalse(insertionResult.isComplete)
+        assertTrue(insertionResult.errors.any { it.contains("generation changed") })
+        assertFalse(deletionResult.isEnumerationComplete)
+        assertFalse(deletionResult.isComplete)
+        assertTrue(deletionResult.errors.any { it.contains("generation changed") })
+    }
+
+    @Test
+    fun missingGenerationSupportMakesInventoryPartial() = runBlocking {
+        val item = MediaStoreItem(
+            documentUri = "content://media/external/images/media/1",
+            mediaId = "1",
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 10L,
+            dateModifiedEpochMillis = 1700000000000L,
+            category = MediaCategory.IMAGES
+        )
+        val manager = MediaStoreAccessManager(
+            checkPermission = { it == Manifest.permission.READ_EXTERNAL_STORAGE },
+            queryCategory = { _, _ -> MediaStoreQueryResult(listOf(item)) },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            sdkVersionProvider = { Build.VERSION_CODES.P },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { null }
+        )
+
+        val result = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100)
+
+        assertFalse(result.isEnumerationComplete)
+        assertFalse(result.isComplete)
+        assertTrue(result.errors.any { it.contains("consistency could not be verified") })
+    }
+
+    @Test
+    fun providerIgnoringKeysetSelectionIsDetectedAsIncomplete() = runBlocking {
+        val items = (1..4).map { id ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$id",
+                mediaId = id.toString(),
+                displayName = "photo_$id.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+        val manager = MediaStoreAccessManager(
+            checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+            queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            ioDispatcher = Dispatchers.Unconfined,
+            queryCategoryUpperBound = { _ -> MediaStoreQueryResult(listOf(items.last())) },
+            queryCategoryAfterId = { _, _, _, _ -> MediaStoreQueryResult(items.take(2)) },
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+
+        val result = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 10, pageSize = 2)
+
+        assertFalse(result.isEnumerationComplete)
+        assertFalse(result.isComplete)
+        assertTrue(result.errors.any { it.contains("duplicate records") })
+    }
+
+    @Test
+    fun duplicateRecordsAcrossPagesMarkIncomplete() = runBlocking {
+        val duplicate = MediaStoreItem(
+            documentUri = "content://media/external/images/media/1",
+            mediaId = "1",
+            displayName = "photo.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 10L,
+            dateModifiedEpochMillis = 1700000000000L,
+            category = MediaCategory.IMAGES
+        )
+        val manager = MediaStoreAccessManager(
+            checkPermission = { true },
+            queryCategory = { _, _ -> MediaStoreQueryResult(listOf(duplicate)) },
+            queryCategoryPage = { _, _, offset ->
+                MediaStoreQueryResult(listOf(duplicate))
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+        val result = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 1)
+        assertFalse(result.isEnumerationComplete)
+        assertFalse(result.isComplete)
+        assertTrue(result.errors.any { it.contains("duplicate records") })
+    }
+
+    @Test
+    fun paginatedQueryLaterPageCancellationAndFailureAreIncomplete() = runBlocking {
+        val firstPage = (1..250).map { i ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$i",
+                mediaId = i.toString(),
+                displayName = "photo_$i.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+
+        val cancelling = MediaStoreAccessManager(
+            checkPermission = { true },
+            queryCategory = { _, _ -> MediaStoreQueryResult(firstPage) },
+            queryCategoryPage = { _, _, offset ->
+                if (offset == 0) MediaStoreQueryResult(firstPage)
+                else throw CancellationException("cancelled on later page")
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+        try {
+            cancelling.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 250)
+            fail("Expected cancellation")
+        } catch (_: CancellationException) {
+            // Cancellation must propagate.
+        }
+
+        val failing = MediaStoreAccessManager(
+            checkPermission = { true },
+            queryCategory = { _, _ -> MediaStoreQueryResult(firstPage) },
+            queryCategoryPage = { _, _, offset ->
+                if (offset == 0) MediaStoreQueryResult(firstPage)
+                else MediaStoreQueryResult(emptyList(), error = "later page query failed")
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        val failedResult = failing.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 250)
+        assertFalse(failedResult.isEnumerationComplete)
+        assertFalse(failedResult.isComplete)
+        assertTrue(failedResult.errors.any { it.contains("later page") })
+    }
+
+    @Test
+    fun exactPageBoundaryAndFinalPartialPageCompleteWithoutSkip() = runBlocking {
+        val exact = (1..500).map { i ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$i",
+                mediaId = i.toString(),
+                displayName = "photo_$i.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+        val exactManager = MediaStoreAccessManager(
+            checkPermission = { true },
+            queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+            queryCategoryPage = { _, limit, offset ->
+                val page = exact.drop(offset).take(limit)
+                MediaStoreQueryResult(page)
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+        val exactResult = exactManager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 250)
+        assertEquals(500, exactResult.totalItemsCount)
+        assertTrue(exactResult.isEnumerationComplete)
+
+        val partial = (1..510).map { i ->
+            MediaStoreItem(
+                documentUri = "content://media/external/images/media/$i",
+                mediaId = i.toString(),
+                displayName = "photo_$i.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10L,
+                dateModifiedEpochMillis = 1700000000000L,
+                category = MediaCategory.IMAGES
+            )
+        }
+        val partialManager = MediaStoreAccessManager(
+            checkPermission = { true },
+            queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+            queryCategoryPage = { _, limit, offset ->
+                val page = partial.drop(offset).take(limit)
+                MediaStoreQueryResult(page)
+            },
+            fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(ByteArray(10)) }),
+            parseUri = { TestUri(it) },
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
+        )
+        val partialResult = partialManager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 250)
+        assertEquals(510, partialResult.totalItemsCount)
+        assertTrue(partialResult.isEnumerationComplete)
+    }
 
     @Test
     fun mediaCategory_fromScanTargetType_excludesFilesDownloadsInV1() {
@@ -273,7 +649,8 @@ class MediaStoreAccessManagerTest {
             fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(contentBytes) }, ioDispatcher = Dispatchers.Unconfined),
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
         )
 
         val scanResult = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100)
@@ -305,7 +682,8 @@ class MediaStoreAccessManagerTest {
             fileHasher = FileAccessAndHasher(openInputStream = { ByteArrayInputStream(contentBytes) }, ioDispatcher = Dispatchers.Unconfined),
             parseUri = { TestUri(it) },
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
         )
 
         val scanResult = manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100)
@@ -328,7 +706,8 @@ class MediaStoreAccessManagerTest {
             },
             fileHasher = FileAccessAndHasher(openInputStream = { null }),
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.IO
+            ioDispatcher = Dispatchers.IO,
+            mediaStoreConsistencyToken = { "version-1:generation-1" }
         )
 
         val scanResult = manager.scanCategoryWithHashes(MediaCategory.IMAGES)

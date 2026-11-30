@@ -18,6 +18,7 @@ import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.SourceRecordType
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.core.repository.EvidenceRepository
 import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.core.repository.SessionRepository
@@ -55,7 +56,9 @@ data class BaselineReceiptInventoryEntry(
     val accessStatus: FileAccessStatus,
     val classification: EvidenceClassification,
     val providerItemId: String?,
-    val details: String?
+    val details: String?,
+    val relativePath: String? = null,
+    val location: String? = null
 )
 
 /**
@@ -172,6 +175,8 @@ data class BaselineFileMediaReceipt(
             append("\"accessStatus\": ").append(jsonString(entry.accessStatus.name)).append(", ")
             append("\"classification\": ").append(jsonString(entry.classification.name)).append(", ")
             append("\"providerItemId\": ").append(jsonNullableString(entry.providerItemId)).append(", ")
+            append("\"relativePath\": ").append(jsonNullableString(entry.relativePath)).append(", ")
+            append("\"location\": ").append(jsonNullableString(entry.location)).append(", ")
             append("\"details\": ").append(jsonNullableString(entry.details))
             append("}")
             if (idx < fileInventory.lastIndex) append(',')
@@ -277,8 +282,8 @@ class BaselineReceiptGenerator(
     }
 
     /**
-     * Records the owner's explicit confirmation to proceed with a partial baseline (B6.7)
-     * in Member A's [EvidenceRepository], guaranteeing that coverage is marked [ReportCoverage.PARTIAL].
+     * Records the owner's authorization to retry an incomplete baseline in Member A's
+     * [EvidenceRepository], guaranteeing that the partial run remains marked [ReportCoverage.PARTIAL].
      */
     suspend fun recordPartialBaselineConfirmation(
         sessionId: String,
@@ -423,6 +428,10 @@ class BaselineReceiptGenerator(
             }
 
             val orderedItems = items.sortedBy { it.id }
+            val targetTypes = sessionTargets.associate { it.id to it.type }
+            val uniqueItems = orderedItems.distinctBy { item ->
+                physicalIdentityKey(item, targetTypes) ?: "item:${item.id}"
+            }
             val inventoryEntries = orderedItems.map { item ->
                 BaselineReceiptInventoryEntry(
                     itemId = item.id,
@@ -438,12 +447,14 @@ class BaselineReceiptGenerator(
                     accessStatus = item.accessStatus,
                     classification = item.classification,
                     providerItemId = item.providerItemId,
-                    details = item.details
+                    details = item.details,
+                    relativePath = item.relativePath,
+                    location = item.location
                 )
             }
 
-            val failedItemsCount = orderedItems.count { it.hashStatus != FileHashStatus.SUCCESS }
-            val hashBreakdown = orderedItems.groupingBy { it.hashStatus }.eachCount()
+            val failedItemsCount = uniqueItems.count { it.hashStatus != FileHashStatus.SUCCESS }
+            val hashBreakdown = uniqueItems.groupingBy { it.hashStatus }.eachCount()
 
             val coverage = resolveCoverage(
                 baselineRun = baselineRun,
@@ -455,14 +466,23 @@ class BaselineReceiptGenerator(
                 if (baselineRun.status != ScanStatus.COMPLETED && !baselineRun.details.isNullOrBlank()) {
                     add(baselineRun.details)
                 }
-                targetSummaries.filter { it.scanStatus != TargetScanStatus.COMPLETE }.forEach { ts ->
+                targetSummaries.filter {
+                    it.scanStatus != TargetScanStatus.COMPLETE || !it.details.isNullOrBlank()
+                }.forEach { ts ->
                     add("${ts.displayName} (${ts.scanStatus.name}): ${ts.details ?: "Target enumeration incomplete"}")
+                }
+                baselineRun.targetOutcomes.filter { it.accessCoverage == TargetAccessCoverage.UNKNOWN }.forEach { outcome ->
+                    val targetName = sessionTargets.firstOrNull { it.id == outcome.targetId }?.displayName ?: outcome.targetId
+                    add("$targetName: historical access coverage is UNKNOWN; enumeration completion does not prove full selected-scope access.")
                 }
                 if (failedItemsCount > 0) {
                     add("$failedItemsCount discovered file(s) could not be SHA-256 hashed (e.g., offline cloud item, permission denied, or read error).")
                 }
+                if (uniqueItems.size < orderedItems.size) {
+                    add("${orderedItems.size - uniqueItems.size} repeated provider representation(s) were deduplicated in aggregate counts; per-target inventory records are retained.")
+                }
                 if (partialBaselineConfirmedByOwner && coverage == ReportCoverage.PARTIAL) {
-                    add("Owner explicitly confirmed proceeding with a partial baseline; report coverage is marked PARTIAL.")
+                    add("Owner acknowledged the incomplete baseline and authorized a retry; monitoring did not activate and this run remains PARTIAL.")
                 }
             }.distinct()
 
@@ -484,8 +504,8 @@ class BaselineReceiptGenerator(
                 generatedAtEpochMillis = generatedAtEpochMillis,
                 selectedMonitoringScope = sessionTargets,
                 targetSummaries = targetSummaries,
-                totalDiscoveredCount = orderedItems.size,
-                totalHashedCount = orderedItems.count { it.hashStatus == FileHashStatus.SUCCESS },
+                totalDiscoveredCount = uniqueItems.size,
+                totalHashedCount = uniqueItems.count { it.hashStatus == FileHashStatus.SUCCESS },
                 failedOrUnavailableCount = failedItemsCount,
                 hashStatusBreakdown = hashBreakdown,
                 fileInventory = inventoryEntries,
@@ -510,10 +530,16 @@ class BaselineReceiptGenerator(
                 return ReportCoverage.UNAVAILABLE
             }
             val anyTargetIncomplete = baselineRun.targetOutcomes.any { it.status != TargetScanStatus.COMPLETE }
+            val anyTargetAccessPartial = baselineRun.targetOutcomes.any {
+                it.accessCoverage == TargetAccessCoverage.PARTIAL ||
+                    it.accessCoverage == TargetAccessCoverage.UNAVAILABLE ||
+                    it.accessCoverage == TargetAccessCoverage.UNKNOWN
+            }
             val anyHashFailure = items.any { it.hashStatus != FileHashStatus.SUCCESS }
             return if (
                 baselineRun.status == ScanStatus.COMPLETED &&
                 !anyTargetIncomplete &&
+                !anyTargetAccessPartial &&
                 !anyHashFailure &&
                 !partialBaselineConfirmedByOwner
             ) {
@@ -554,6 +580,26 @@ class BaselineReceiptGenerator(
             val bytes = MessageDigest.getInstance("SHA-256")
                 .digest(canonical.toByteArray(Charsets.UTF_8))
             return bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        private fun physicalIdentityKey(
+            item: FileScanItem,
+            targetTypes: Map<String, ScanTargetType>
+        ): String? {
+            val authority = item.documentUri
+                ?.substringAfter("://")
+                ?.substringBefore('/')
+                ?.lowercase()
+            if (!item.providerItemId.isNullOrBlank()) {
+                val namespace = when (targetTypes[item.targetId]) {
+                    ScanTargetType.MEDIASTORE_IMAGES,
+                    ScanTargetType.MEDIASTORE_VIDEO,
+                    ScanTargetType.MEDIASTORE_AUDIO -> "mediastore:${item.targetId}"
+                    else -> "provider:${authority ?: "unknown"}"
+                }
+                return "$namespace:${item.providerItemId}"
+            }
+            return item.documentUri?.takeIf { it.isNotBlank() }?.let { "uri:$it" }
         }
     }
 }

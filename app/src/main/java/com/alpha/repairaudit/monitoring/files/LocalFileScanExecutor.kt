@@ -46,7 +46,7 @@ class LocalFileScanExecutor(
     private val mediaStoreAccessManager: MediaStoreAccessManager,
     private val inventoryRepository: FileInventoryRepository,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val mediaStoreLimit: Int = 10_000,
+    private val mediaStoreLimit: Int = Int.MAX_VALUE,
     private val metadataCollector: FileMetadataCollector = FileMetadataCollector(),
     private val progressTracker: ScanProgressTracker? = null,
     private val incrementalPolicy: IncrementalScanPolicy = IncrementalScanPolicy(),

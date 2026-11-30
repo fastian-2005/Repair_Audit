@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.alpha.repairaudit.core.model.CapabilityStatus
 import com.alpha.repairaudit.core.model.OperatingMode
 import com.alpha.repairaudit.core.model.RepairSession
+import com.alpha.repairaudit.core.model.ScanRun
 import com.alpha.repairaudit.core.model.SessionStatus
+import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.core.repository.OperatingModeRepository
 import com.alpha.repairaudit.core.repository.SessionRepository
@@ -19,6 +21,7 @@ import com.alpha.repairaudit.monitoring.files.mediastore.PermissionAccessLevel
 import com.alpha.repairaudit.ui.permissions.PermissionStatusChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,6 +29,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -59,6 +65,7 @@ data class PreRepairChecklistUiState(
     val currentSessionId: String? = null,
     val currentSessionStatus: SessionStatus? = null,
     val baselineScanId: String? = null,
+    val hasValidActiveBaseline: Boolean = false,
     val standbyAndSessionSummary: String = "",
     val hasSavedBaselineReceiptExternally: Boolean = false,
     val acknowledgesScopeOrPermissionWarnings: Boolean = false,
@@ -70,6 +77,7 @@ data class PreRepairChecklistUiState(
 
     val canProceedToHandover: Boolean
         get() = !isLoading &&
+            hasValidActiveBaseline &&
             hasSavedBaselineReceiptExternally &&
             (!requiresWarningAcknowledgment || acknowledgesScopeOrPermissionWarnings)
 }
@@ -88,12 +96,14 @@ sealed interface PreRepairChecklistAction {
  * ViewModel aggregating permission readiness, monitoring scope, standby/session state,
  * and external baseline receipt confirmation before technician handover (B4.6).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PreRepairChecklistViewModel(
     private val permissionStatusChecker: PermissionStatusChecker,
     private val safFolderManager: SafFolderManager,
     private val mediaStoreAccessManager: MediaStoreAccessManager,
     private val operatingModeRepository: OperatingModeRepository,
     private val sessionRepository: SessionRepository,
+    private val fileInventoryRepository: FileInventoryRepository,
     coroutineScope: CoroutineScope? = null
 ) : ViewModel() {
 
@@ -118,8 +128,23 @@ class PreRepairChecklistViewModel(
                 sessionRepository.observeCurrentSession()
             ) { modeState, standbyEnabled, currentSession ->
                 Triple(modeState.mode, standbyEnabled, currentSession)
-            }.collect { (mode, standbyEnabled, currentSession) ->
-                updateModeAndSessionFields(mode, standbyEnabled, currentSession)
+            }.flatMapLatest { (mode, standbyEnabled, currentSession) ->
+                val scans = currentSession?.let {
+                    fileInventoryRepository.observeScans(it.id)
+                } ?: flowOf<List<ScanRun>>(emptyList())
+                scans.map { scanRuns ->
+                    val baseline = currentSession?.baselineScanId?.let { baselineId ->
+                        scanRuns.firstOrNull { it.id == baselineId }
+                    }
+                    ChecklistLiveState(mode, standbyEnabled, currentSession, baseline)
+                }
+            }.collect { live ->
+                updateModeAndSessionFields(
+                    live.mode,
+                    live.standbyEnabled,
+                    live.session,
+                    live.baselineRun
+                )
             }
         }
     }
@@ -134,6 +159,14 @@ class PreRepairChecklistViewModel(
                 val modeState = operatingModeRepository.getModeState()
                 val standbyEnabled = operatingModeRepository.isStandbyEnabled()
                 val currentSession = sessionRepository.getCurrentSession()
+                val baselineRun = currentSession?.baselineScanId?.let {
+                    fileInventoryRepository.getScanRun(it)
+                }
+                val hasValidBaseline = hasCompleteActiveBaseline(
+                    mode = modeState.mode,
+                    session = currentSession,
+                    baselineRun = baselineRun
+                )
 
                 val missingCritical = report.items.count {
                     it.isCriticalForFullSession &&
@@ -172,7 +205,8 @@ class PreRepairChecklistViewModel(
                 val (modeCheckState, modeSummary) = buildModeAndSessionSummary(
                     mode = modeState.mode,
                     standbyEnabled = standbyEnabled,
-                    session = currentSession
+                    session = currentSession,
+                    baselineRun = baselineRun
                 )
 
                 _uiState.value = _uiState.value.copy(
@@ -194,6 +228,7 @@ class PreRepairChecklistViewModel(
                     currentSessionId = currentSession?.id,
                     currentSessionStatus = currentSession?.status,
                     baselineScanId = currentSession?.baselineScanId,
+                    hasValidActiveBaseline = hasValidBaseline,
                     standbyAndSessionSummary = modeSummary
                 )
             } catch (ce: CancellationException) {
@@ -210,9 +245,10 @@ class PreRepairChecklistViewModel(
     private fun updateModeAndSessionFields(
         mode: OperatingMode,
         standbyEnabled: Boolean,
-        session: RepairSession?
+        session: RepairSession?,
+        baselineRun: ScanRun?
     ) {
-        val (modeState, summary) = buildModeAndSessionSummary(mode, standbyEnabled, session)
+        val (modeState, summary) = buildModeAndSessionSummary(mode, standbyEnabled, session, baselineRun)
         _uiState.value = _uiState.value.copy(
             standbyAndSessionState = modeState,
             operatingMode = mode,
@@ -220,6 +256,7 @@ class PreRepairChecklistViewModel(
             currentSessionId = session?.id,
             currentSessionStatus = session?.status,
             baselineScanId = session?.baselineScanId,
+            hasValidActiveBaseline = hasCompleteActiveBaseline(mode, session, baselineRun),
             standbyAndSessionSummary = summary
         )
     }
@@ -227,16 +264,17 @@ class PreRepairChecklistViewModel(
     private fun buildModeAndSessionSummary(
         mode: OperatingMode,
         standbyEnabled: Boolean,
-        session: RepairSession?
+        session: RepairSession?,
+        baselineRun: ScanRun?
     ): Pair<ChecklistItemState, String> {
         val standbyLabel = if (standbyEnabled) "Enabled (WorkManager lightweight only)" else "Disabled"
         return when {
-            mode == OperatingMode.FULL_REPAIR_SESSION && session != null && !session.baselineScanId.isNullOrBlank() ->
+            hasCompleteActiveBaseline(mode, session, baselineRun) ->
                 ChecklistItemState.READY to
-                    "Active Full Repair Session (${session.id}, status ${session.status.name}) with baseline ${session.baselineScanId}. Standby preference: $standbyLabel."
+                    "Active Full Repair Session (${session?.id}, status ${session?.status?.name}) with baseline ${session?.baselineScanId}. Standby preference: $standbyLabel."
             mode == OperatingMode.FULL_REPAIR_SESSION && session != null ->
-                ChecklistItemState.WARNING to
-                    "Session ${session.id} (${session.status.name}) does not yet have a completed baseline scan. Proceeding without a complete baseline marks coverage PARTIAL."
+                ChecklistItemState.ATTENTION_REQUIRED to
+                    "Session ${session.id} is ${session.status.name}, but there is no complete selected-scope baseline attached to an ACTIVE session. Handover is blocked until the baseline is complete."
             mode == OperatingMode.LIGHTWEIGHT_STANDBY ->
                 ChecklistItemState.WARNING to
                     "Device is in Lightweight Standby (WorkManager only; full-session file scanning does not run in standby). Start a Full Repair Session and capture a baseline scan before handover."
@@ -244,6 +282,26 @@ class PreRepairChecklistViewModel(
                 ChecklistItemState.WARNING to
                     "Mode: INACTIVE. Lightweight standby: $standbyLabel. Start a Full Repair Session and record a baseline scan before handing over the device."
         }
+    }
+
+    private fun hasCompleteActiveBaseline(
+        mode: OperatingMode,
+        session: RepairSession?,
+        baselineRun: ScanRun?
+    ): Boolean {
+        val selectedTargetIds = session?.configuration?.scanTargets?.map { it.id }.orEmpty()
+        return mode == OperatingMode.FULL_REPAIR_SESSION &&
+            session != null &&
+            baselineRun != null &&
+            session.status == SessionStatus.ACTIVE &&
+            !session.baselineScanId.isNullOrBlank() &&
+            baselineRun.id == session.baselineScanId &&
+            baselineRun.sessionId == session.id &&
+            baselineRun.type == ScanType.BASELINE &&
+            baselineRun.endedAtEpochMillis != null &&
+            baselineRun.isCompleteSelectedScope &&
+            baselineRun.targetIds.toSet() == selectedTargetIds.toSet() &&
+            baselineRun.targetIds.size == selectedTargetIds.size
     }
 
     fun onExternalReceiptSavedChanged(saved: Boolean) {
@@ -272,6 +330,13 @@ class PreRepairChecklistViewModel(
         }
     }
 
+    private data class ChecklistLiveState(
+        val mode: OperatingMode,
+        val standbyEnabled: Boolean,
+        val session: RepairSession?,
+        val baselineRun: ScanRun?
+    )
+
     class Factory(
         private val context: Context,
         private val inventoryRepository: FileInventoryRepository,
@@ -287,7 +352,8 @@ class PreRepairChecklistViewModel(
                     safFolderManager = SafFolderManager.create(appContext, inventoryRepository),
                     mediaStoreAccessManager = MediaStoreAccessManager.create(appContext),
                     operatingModeRepository = operatingModeRepository,
-                    sessionRepository = sessionRepository
+                    sessionRepository = sessionRepository,
+                    fileInventoryRepository = inventoryRepository
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

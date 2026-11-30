@@ -155,6 +155,7 @@ object AuditReportSerializer {
                                 "status" to t.status.name,
                                 "enumeratedCount" to t.enumeratedCount,
                                 "hashedCount" to t.hashedCount,
+                                "accessCoverage" to t.accessCoverage.name,
                                 "details" to t.details
                             )
                         }
@@ -257,6 +258,9 @@ object AuditReportSerializer {
             }
             mc.scans.forEach { s ->
                 appendLine("  - Scan ${s.scanId} (${s.type.name}): ${s.status.name}, completeScope=${s.isCompleteSelectedScope}, items=${s.itemCount}, hashed=${s.hashedCount}")
+                s.targetOutcomes.forEach { target ->
+                    appendLine("    * Target ${target.targetName}: enumeration=${target.status.name}, access=${target.accessCoverage.name}${target.details?.let { " ($it)" } ?: ""}")
+                }
             }
             mc.gaps.forEach { g ->
                 appendLine("  - Gap ${g.id} [${g.collector.name} / ${g.reason.name} / ${g.recoveryState.name}]: ${g.unobservableStatement}")
@@ -277,7 +281,13 @@ object AuditReportSerializer {
         exportedAtEpochMillis: Long
     ): ByteArray {
         val text = toPlainTextReport(document, exportedAtEpochMillis)
-        val wrappedLines = wrapLines(text)
+        val containsNonAscii = text.any { it.code > 127 }
+        val disclosedText = if (containsNonAscii) {
+            "PDF UNICODE REPRESENTATION: Non-ASCII characters are shown as \\uXXXX code units.\n$text"
+        } else {
+            text
+        }
+        val wrappedLines = wrapLines(disclosedText)
         val linesPerPage = 46
         val pages = if (wrappedLines.isEmpty()) listOf(listOf("Empty Report")) else wrappedLines.chunked(linesPerPage)
 
@@ -344,8 +354,13 @@ object AuditReportSerializer {
     private fun StringBuilder.appendFileCategory(title: String, items: List<ReportFileItemEntry>) {
         appendLine("  $title: ${items.size}")
         items.forEach { item ->
+            val locationText = if (!item.secondaryLocation.isNullOrBlank()) {
+                "${item.secondaryLocation} -> ${item.location}"
+            } else {
+                item.location
+            }
             appendLine(
-                "    * [${item.classification.name}] ${item.displayName} @ ${item.location} " +
+                "    * [${item.classification.name}] ${item.displayName} @ $locationText " +
                     "(modified=${item.modifiedAtEpochMillis ?: "n/a"}, scanned=${item.scannedAtEpochMillis ?: "n/a"})"
             )
         }
@@ -380,7 +395,8 @@ object AuditReportSerializer {
                 '“', '”' -> append('"')
                 '‘', '’' -> append('\'')
                 in ' '..'~' -> append(ch)
-                else -> append('?')
+                else -> append("\\u")
+                    .append(ch.code.toString(16).uppercase(Locale.US).padStart(4, '0'))
             }
         }
     }

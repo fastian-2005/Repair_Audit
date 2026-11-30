@@ -18,6 +18,7 @@ import com.alpha.repairaudit.data.local.repository.DefaultMonitoringController
 import com.alpha.repairaudit.monitoring.files.FinalComparisonOutcome
 import com.alpha.repairaudit.monitoring.files.FinalFileScanOperation
 import com.alpha.repairaudit.monitoring.files.FinalScanOutcome
+import com.alpha.repairaudit.monitoring.scheduling.WorkScheduledMonitoringController
 
 /**
  * Result of finishing and finalizing a repair session through Member A's completion pipeline
@@ -189,35 +190,46 @@ class SessionCompletionCoordinator(
             session.createdAtEpochMillis
         )
 
-        val completedSession = if (monitoringController is DefaultMonitoringController) {
-            monitoringController.finalizeAfterReport(
-                sessionId = sessionId,
-                finalScanId = resolvedFinal.id,
-                reportId = summary.id,
-                endedAtEpochMillis = endedAt
-            )
-        } else {
-            val completed = sessionRepository.completeSession(
-                sessionId = sessionId,
-                finalScanId = resolvedFinal.id,
-                reportId = summary.id,
-                endedAtEpochMillis = endedAt
-            )
-            val restoreStandby = completed.configuration.standbyEnabledBeforeSession &&
-                operatingModeRepository.isStandbyEnabled()
-            val nextMode = if (restoreStandby) {
-                OperatingMode.LIGHTWEIGHT_STANDBY
-            } else {
-                OperatingMode.INACTIVE
+        val completedSession = when (monitoringController) {
+            is WorkScheduledMonitoringController -> {
+                monitoringController.finalizeAfterReport(
+                    sessionId = sessionId,
+                    finalScanId = resolvedFinal.id,
+                    reportId = summary.id,
+                    endedAtEpochMillis = endedAt
+                )
             }
-            operatingModeRepository.updateOperatingMode(
-                expectedMode = OperatingMode.FULL_REPAIR_SESSION,
-                expectedSessionId = sessionId,
-                newMode = nextMode,
-                newSessionId = null,
-                updatedAtEpochMillis = endedAt
-            )
-            completed
+            is DefaultMonitoringController -> {
+                monitoringController.finalizeAfterReport(
+                    sessionId = sessionId,
+                    finalScanId = resolvedFinal.id,
+                    reportId = summary.id,
+                    endedAtEpochMillis = endedAt
+                )
+            }
+            else -> {
+                val completed = sessionRepository.completeSession(
+                    sessionId = sessionId,
+                    finalScanId = resolvedFinal.id,
+                    reportId = summary.id,
+                    endedAtEpochMillis = endedAt
+                )
+                val restoreStandby = completed.configuration.standbyEnabledBeforeSession &&
+                    operatingModeRepository.isStandbyEnabled()
+                val nextMode = if (restoreStandby) {
+                    OperatingMode.LIGHTWEIGHT_STANDBY
+                } else {
+                    OperatingMode.INACTIVE
+                }
+                operatingModeRepository.updateOperatingMode(
+                    expectedMode = OperatingMode.FULL_REPAIR_SESSION,
+                    expectedSessionId = sessionId,
+                    newMode = nextMode,
+                    newSessionId = null,
+                    updatedAtEpochMillis = endedAt
+                )
+                completed
+            }
         }
 
         return SessionCompletionResult.Completed(

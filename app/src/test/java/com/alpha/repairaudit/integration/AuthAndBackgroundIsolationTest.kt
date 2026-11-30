@@ -10,6 +10,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
+import androidx.work.Configuration
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.alpha.repairaudit.MainActivity
+import com.alpha.repairaudit.RepairAuditApplication
 import com.alpha.repairaudit.core.model.AppActivityEvent
 import com.alpha.repairaudit.core.model.AppActivityType
 import com.alpha.repairaudit.core.model.CapabilityStatus
@@ -76,6 +80,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -93,7 +98,7 @@ import java.util.UUID
  *    app activity logging, and session persistence) continues independently of UI locking.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34])
+@Config(manifest = Config.NONE, sdk = [34], application = RepairAuditApplication::class)
 class AuthAndBackgroundIsolationTest {
 
     private lateinit var tempRoot: File
@@ -236,6 +241,27 @@ class AuthAndBackgroundIsolationTest {
             clock = ::nextWall,
             idFactory = { UUID.randomUUID().toString() }
         )
+    }
+
+    @Test
+    fun mainActivity_recreation_reusesApplicationScopedProductionWiring() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            RuntimeEnvironment.getApplication(),
+            Configuration.Builder().build()
+        )
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val application = controller.get().application as RepairAuditApplication
+        val containerBefore = application.container
+
+        controller.recreate()
+
+        val containerAfter = application.container
+        assertTrue(containerAfter === containerBefore)
+        assertTrue(containerAfter.productionDataLayer === containerBefore.productionDataLayer)
+        assertTrue(containerAfter.pinAuthManager === containerBefore.pinAuthManager)
+        assertTrue(containerAfter.authLifecycleManager === containerBefore.authLifecycleManager)
+        assertTrue(containerAfter.setupStateStore === containerBefore.setupStateStore)
+        controller.pause().stop().destroy()
     }
 
     @Test

@@ -17,6 +17,9 @@ import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.core.repository.MonitoringController
 import com.alpha.repairaudit.core.repository.ReportDataProvider
 import com.alpha.repairaudit.core.repository.SessionRepository
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatus
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatusProvider
+import com.alpha.repairaudit.monitoring.scheduling.WorkScheduleSummary
 import com.alpha.repairaudit.reporting.SessionCompletionCoordinator
 import com.alpha.repairaudit.reporting.SessionCompletionResult
 import kotlinx.coroutines.CancellationException
@@ -41,6 +44,7 @@ data class SessionDetailUiState(
     val session: RepairSession? = null,
     val modeState: OperatingModeState? = null,
     val presentation: SessionStatusPresentation? = null,
+    val periodicScanSchedule: WorkScheduleSummary? = null,
     val healthItems: List<MonitoringHealth> = emptyList(),
     val gaps: List<MonitoringGap> = emptyList(),
     val scans: List<ScanRun> = emptyList(),
@@ -51,7 +55,7 @@ data class SessionDetailUiState(
 
 /**
  * Coordinates the detailed Session Status screen (B3.5) and session completion trigger (B3.6)
- * using Member A's shared repository and [MonitoringController] interfaces.
+ * using shared repository, [MonitoringController], and live [MonitoringScheduleStatusProvider] interfaces.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionDetailViewModel(
@@ -60,7 +64,8 @@ class SessionDetailViewModel(
     private val fileInventoryRepository: FileInventoryRepository,
     private val reportDataProvider: ReportDataProvider,
     coroutineScope: CoroutineScope? = null,
-    private val sessionCompletionCoordinator: SessionCompletionCoordinator? = null
+    private val sessionCompletionCoordinator: SessionCompletionCoordinator? = null,
+    private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
 ) : ViewModel() {
 
     private val scope: CoroutineScope = coroutineScope ?: viewModelScope
@@ -106,22 +111,23 @@ class SessionDetailViewModel(
                             val telemetryFlow = combine(
                                 monitoringController.observeMonitoringHealth(RecordScope.Session(sessionId)),
                                 monitoringController.observeMonitoringGaps(RecordScope.Session(sessionId)),
-                                fileInventoryRepository.observeScans(sessionId)
-                            ) { health, gaps, scans ->
-                                Triple(health, gaps, scans)
+                                fileInventoryRepository.observeScans(sessionId),
+                                scheduleStatusProvider?.observeScheduleStatus() ?: flowOf(null)
+                            ) { health, gaps, scans, scheduleStatus ->
+                                TelemetryPayload(health, gaps, scans, scheduleStatus)
                             }
                             combine(sessionAndModeFlow, telemetryFlow) { left, right ->
                                 val (session, modeState, reportData) = left
-                                val (health, gaps, scans) = right
                                 val presentation = session?.let {
                                     SessionStatusMapper.present(
                                         session = it,
                                         modeState = modeState,
-                                        healthList = health,
-                                        gapsList = gaps,
-                                        scansList = scans
+                                        healthList = right.health,
+                                        gapsList = right.gaps,
+                                        scansList = right.scans
                                     )
                                 }
+                                val periodicSummary = right.scheduleStatus?.periodicFileScanWork
                                 SessionDetailUiState(
                                     isLoading = false,
                                     isProcessingAction = _uiState.value.isProcessingAction,
@@ -131,9 +137,10 @@ class SessionDetailViewModel(
                                     session = session,
                                     modeState = modeState,
                                     presentation = presentation,
-                                    healthItems = health,
-                                    gaps = gaps,
-                                    scans = scans,
+                                    periodicScanSchedule = periodicSummary,
+                                    healthItems = right.health,
+                                    gaps = right.gaps,
+                                    scans = right.scans,
                                     reportData = reportData,
                                     statusMessage = _uiState.value.statusMessage,
                                     errorMessage = _uiState.value.errorMessage
@@ -376,12 +383,20 @@ class SessionDetailViewModel(
         _uiState.value = _uiState.value.copy(statusMessage = null, errorMessage = null)
     }
 
+    private data class TelemetryPayload(
+        val health: List<MonitoringHealth>,
+        val gaps: List<MonitoringGap>,
+        val scans: List<ScanRun>,
+        val scheduleStatus: MonitoringScheduleStatus?
+    )
+
     class Factory(
         private val monitoringController: MonitoringController,
         private val sessionRepository: SessionRepository,
         private val fileInventoryRepository: FileInventoryRepository,
         private val reportDataProvider: ReportDataProvider,
-        private val sessionCompletionCoordinator: SessionCompletionCoordinator? = null
+        private val sessionCompletionCoordinator: SessionCompletionCoordinator? = null,
+        private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -391,7 +406,8 @@ class SessionDetailViewModel(
                     sessionRepository = sessionRepository,
                     fileInventoryRepository = fileInventoryRepository,
                     reportDataProvider = reportDataProvider,
-                    sessionCompletionCoordinator = sessionCompletionCoordinator
+                    sessionCompletionCoordinator = sessionCompletionCoordinator,
+                    scheduleStatusProvider = scheduleStatusProvider
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

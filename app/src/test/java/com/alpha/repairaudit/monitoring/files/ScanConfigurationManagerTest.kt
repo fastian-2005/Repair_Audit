@@ -19,6 +19,18 @@ import org.junit.Test
  */
 class ScanConfigurationManagerTest {
 
+    @Test
+    fun overlappingSafAndMediaTargetsProduceExplicitWarnings() = runBlocking {
+        val parent = ScanTarget("saf-parent", ScanTargetType.SAF_FOLDER, "Documents",
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments")
+        val child = ScanTarget("saf-child", ScanTargetType.SAF_FOLDER, "Work",
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FWork")
+
+        val snap = manager.saveScope(listOf(parent, child), setOf(MediaCategory.IMAGES))
+
+        assertTrue(snap.overlapWarnings.any { it.contains("cross-provider physical-file identity") })
+    }
+
     private lateinit var store: FakeStore
     private lateinit var repo: FakeFileInventoryRepository
     private lateinit var manager: ScanConfigurationManager

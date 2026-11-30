@@ -8,8 +8,11 @@ import com.alpha.repairaudit.core.model.FileHashStatus
 import com.alpha.repairaudit.core.model.FileScanItem
 import com.alpha.repairaudit.core.model.FileScanResult
 import com.alpha.repairaudit.core.model.ScanTarget
+import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetScanOutcome
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import java.net.URLDecoder
 import java.security.MessageDigest
 
@@ -85,8 +88,7 @@ data class ModificationFinding(
 )
 
 /**
- * B7.7 – Likely rename or move inferred from matching SHA-256 digest and metadata.
- * Never claims absolute certainty because SAF/MediaStore identities can change across moves.
+ * B7.7 – Location change observed for an item with stable provider identity and matching content.
  */
 enum class MoveOrRenameKind {
     LIKELY_RENAMED,
@@ -196,7 +198,7 @@ data class FileAuditAnalysisResult(
  * - Additions (B7.4) vs baseline and previous scan
  * - Removals vs access/provider unavailability (B7.5, B7.11)
  * - Content & metadata modifications (B7.6)
- * - Likely renames / moves across same or different targets (B7.7)
+ * - In-place location changes with stable provider identity (B7.7)
  * - Duplicate files sharing identical SHA-256 digests with names and locations (B7.8)
  * - Newly appearing screenshots & screen recordings (B7.9)
  * - Newly appearing downloaded documents & APK files (B7.10)
@@ -225,7 +227,15 @@ class FileChangeDetectionEngine(
         require(baseline.run.type == ScanType.BASELINE) { "Baseline scan must have type BASELINE" }
 
         val targetNames = sessionTargets.associate { it.id to it.displayName }
-        val duplicateGroups = detectDuplicates(current.items, targetNames)
+        val hasMixedProviderScope = sessionTargets.any { it.type == ScanTargetType.SAF_FOLDER } &&
+            sessionTargets.any { it.type != ScanTargetType.SAF_FOLDER }
+        val unverifiedSafOverlap = hasUnverifiedSafOverlap(sessionTargets)
+        val verifiedSafOverlap = hasVerifiedSafOverlap(sessionTargets)
+        val duplicateGroups = detectDuplicates(current.items, targetNames).filter { group ->
+            val targetIds = group.entries.map { it.targetId }.distinct()
+            targetIds.size <= 1 ||
+                (!hasMixedProviderScope && !unverifiedSafOverlap && !verifiedSafOverlap)
+        }
         val observedCurrentCount = current.items.count { it.classification == EvidenceClassification.OBSERVED }
         val currentUnavailableItems = collectCurrentUnavailableItems(
             currentItems = current.items,
@@ -267,9 +277,19 @@ class FileChangeDetectionEngine(
         val modifications = mutableListOf<ModificationFinding>()
         val unavailableNotes = mutableListOf<String>()
         val repoFindings = mutableListOf<FileChangeFinding>()
+        val likelyMovesOrRenamesInPlace = mutableListOf<LikelyMoveOrRenameFinding>()
+        when {
+            hasMixedProviderScope -> unavailableNotes +=
+                "SAF and MediaStore targets may overlap; cross-provider physical identity is not available, so unmatched additions/removals are withheld."
+            unverifiedSafOverlap -> unavailableNotes +=
+                "Multiple SAF targets use provider hierarchies that cannot be verified; unmatched additions/removals and cross-target duplicates are withheld."
+            verifiedSafOverlap -> unavailableNotes +=
+                "Selected SAF targets overlap; child-target duplicate representations are not counted as separate files."
+        }
 
         val candidateRemoved = mutableListOf<FileScanItem>()
         val candidateAdded = mutableListOf<FileScanItem>()
+        val itemsUnavailableAgainstPartialBaseline = mutableListOf<FileScanItem>()
 
         val allTargetIds = (baseline.run.targetIds + current.run.targetIds).distinct()
         val baselineOutcomes = baseline.run.targetOutcomes.associateBy { it.targetId }
@@ -284,13 +304,25 @@ class FileChangeDetectionEngine(
 
         for (targetId in allTargetIds) {
             val targetName = targetNames[targetId] ?: targetId
+            val redundantChild = sessionTargets.any { ancestor ->
+                ancestor.id != targetId &&
+                    ancestor.type == ScanTargetType.SAF_FOLDER &&
+                    sessionTargets.firstOrNull { it.id == targetId }?.type == ScanTargetType.SAF_FOLDER &&
+                    isSafDescendantTarget(
+                        sessionTargets.firstOrNull { it.id == targetId }?.uri,
+                        ancestor.uri
+                    ) &&
+                    oldCompleteForTarget(baselineOutcomes[ancestor.id]) &&
+                    newCompleteForTarget(currentOutcomes[ancestor.id])
+            }
+            if (redundantChild) continue
             val oldOutcome = baselineOutcomes[targetId]
             val newOutcome = currentOutcomes[targetId]
             val oldItems = baseline.items.filter { it.targetId == targetId }
             val newItems = current.items.filter { it.targetId == targetId }
 
-            val oldComplete = oldOutcome?.status == TargetScanStatus.COMPLETE
-            val newComplete = newOutcome?.status == TargetScanStatus.COMPLETE
+            val oldComplete = oldCompleteForTarget(oldOutcome)
+            val newComplete = newCompleteForTarget(newOutcome)
 
             if (!newComplete) {
                 val lossReason = newOutcome?.details
@@ -384,7 +416,16 @@ class FileChangeDetectionEngine(
                 val before = oldUnique.getValue(key)
                 val after = newUnique.getValue(key)
                 val prevItem = prevMapForTarget[key]
-                detectModification(
+                val bothValid = before.sha256 != null && after.sha256 != null &&
+                    before.hashStatus == FileHashStatus.SUCCESS && after.hashStatus == FileHashStatus.SUCCESS
+                val sameContent = bothValid && before.sha256 == after.sha256
+                val beforeNormPath = normalizeRelativePath(before.relativePath, before.location)
+                val afterNormPath = normalizeRelativePath(after.relativePath, after.location)
+                val locationChanged = sameContent && (
+                    (beforeNormPath != null && afterNormPath != null && beforeNormPath != afterNormPath) ||
+                        before.displayName != after.displayName
+                    )
+                if (!locationChanged) detectModification(
                     targetId = targetId,
                     targetName = targetName,
                     before = before,
@@ -415,6 +456,41 @@ class FileChangeDetectionEngine(
                         )
                     }
                 }
+                // B7.7 Check 2: Detect in-place path/location moves for items with matching identity
+                // AND matching content (same SHA-256). Content changes are already classified as MODIFIED above.
+                if (locationChanged) {
+                    if (beforeNormPath != null && afterNormPath != null) {
+                        val beforeLoc = formatLocation(before, targetName)
+                        val afterLoc = formatLocation(after, targetName)
+                        val sameName = before.displayName == after.displayName
+                        val kind = if (sameName) MoveOrRenameKind.LIKELY_MOVED
+                            else MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED
+                        val moveExplanation = "Same identity and SHA-256 ${before.sha256!!.take(12)}... but " +
+                            "location changed from '$beforeLoc' to '$afterLoc' (inferred in-place move; identity is proven by provider ID)."
+                        likelyMovesOrRenamesInPlace += LikelyMoveOrRenameFinding(
+                            beforeItem = before,
+                            afterItem = after,
+                            beforeTargetName = targetName,
+                            afterTargetName = targetName,
+                            beforeLocation = beforeLoc,
+                            afterLocation = afterLoc,
+                            kind = kind,
+                            sha256 = before.sha256!!,
+                            isCrossTarget = false,
+                            explanation = moveExplanation
+                        )
+                        repoFindings += inferredFinding(
+                            sessionId = baseline.run.sessionId,
+                            type = FileChangeType.LIKELY_MOVED_OR_RENAMED,
+                            baselineScanId = baseline.run.id,
+                            comparisonScanId = current.run.id,
+                            beforeIds = listOf(before.id),
+                            afterIds = listOf(after.id),
+                            comparedAtEpochMillis = comparedAtEpochMillis,
+                            explanation = moveExplanation
+                        )
+                    }
+                }
             }
 
             // Collect unmatched items for B7.7 cross-target/same-target move/rename detection,
@@ -427,43 +503,58 @@ class FileChangeDetectionEngine(
                     candidateAdded += newUnique.getValue(key)
                 }
             } else if (newComplete && !oldComplete) {
-                // Baseline target was partial; any items already in newUnique whose identity wasn't in oldUnique
-                // cannot reliably distinguish removal, but new files in a newly accessible target can be surfaced cautiously.
+                val reason = oldOutcome?.details
+                    ?: "Baseline access coverage for '$targetName' was incomplete or unknown."
                 (newUnique.keys - oldUnique.keys).forEach { key ->
                     val item = newUnique.getValue(key)
-                    val prevAbsent = effectivePrevious == null || key !in prevMapForTarget
-                    additions += AdditionFinding(
-                        targetId = targetId,
-                        targetDisplayName = targetName,
-                        item = item,
-                        location = formatLocation(item, targetName),
-                        appearedSincePreviousScan = prevAbsent,
-                        explanation = "Appears in '$targetName' (note: baseline enumeration for this target was partial)."
+                    itemsUnavailableAgainstPartialBaseline += item
+                    val explanation = "Item '${item.displayName ?: item.id}' cannot be classified as ADDED because baseline coverage for '$targetName' was incomplete ($reason)."
+                    unavailableNotes += explanation
+                    repoFindings += unavailableFinding(
+                        sessionId = baseline.run.sessionId,
+                        baselineScanId = baseline.run.id,
+                        comparisonScanId = current.run.id,
+                        beforeIds = emptyList(),
+                        afterIds = listOf(item.id),
+                        comparedAtEpochMillis = comparedAtEpochMillis,
+                        explanation = explanation
                     )
                 }
             }
         }
 
-        // B7.7: Match likely renames & moves across ALL completely enumerated targets (both intra-target and cross-target).
-        val likelyMovesOrRenames = detectLikelyMovesAndRenames(
-            removedPool = candidateRemoved,
-            addedPool = candidateAdded,
-            targetNames = targetNames
-        )
+        val crossTargetOldIdentity = candidateRemoved.filter { removed ->
+            val key = identityKey(removed)
+            key != null && current.items.any { it.targetId != removed.targetId && identityKey(it) == key }
+        }
+        val crossTargetNewIdentity = candidateAdded.filter { added ->
+            val key = identityKey(added)
+            key != null && baseline.items.any { it.targetId != added.targetId && identityKey(it) == key }
+        }
+        candidateRemoved.removeAll(crossTargetOldIdentity.toSet())
+        candidateAdded.removeAll(crossTargetNewIdentity.toSet())
 
-        likelyMovesOrRenames.forEach { move ->
-            candidateRemoved.remove(move.beforeItem)
-            candidateAdded.remove(move.afterItem)
-            repoFindings += inferredFinding(
+        val oldByHash = candidateRemoved.filter { it.sha256 != null && it.hashStatus == FileHashStatus.SUCCESS }
+            .groupBy { it.sha256 }
+        val newByHash = candidateAdded.filter { it.sha256 != null && it.hashStatus == FileHashStatus.SUCCESS }
+            .groupBy { it.sha256 }
+        val ambiguousHashes = oldByHash.keys intersect newByHash.keys
+        val hashAmbiguousOld = candidateRemoved.filter { it.sha256 in ambiguousHashes }
+        val hashAmbiguousNew = candidateAdded.filter { it.sha256 in ambiguousHashes }
+        candidateRemoved.removeAll(hashAmbiguousOld.toSet())
+        candidateAdded.removeAll(hashAmbiguousNew.toSet())
+        if (hashAmbiguousOld.isNotEmpty() || hashAmbiguousNew.isNotEmpty()) {
+            val explanation = "Matching SHA-256 across different provider identities cannot prove that the entries are the same physical file; addition/removal and move classification are withheld."
+            repoFindings += unavailableFinding(
                 sessionId = baseline.run.sessionId,
-                type = FileChangeType.LIKELY_MOVED_OR_RENAMED,
                 baselineScanId = baseline.run.id,
                 comparisonScanId = current.run.id,
-                beforeIds = listOf(move.beforeItem.id),
-                afterIds = listOf(move.afterItem.id),
+                beforeIds = hashAmbiguousOld.map { it.id },
+                afterIds = hashAmbiguousNew.map { it.id },
                 comparedAtEpochMillis = comparedAtEpochMillis,
-                explanation = move.explanation
+                explanation = explanation
             )
+            unavailableNotes += explanation
         }
 
         // B7.5: Remaining removed items after move/rename matching
@@ -471,7 +562,21 @@ class FileChangeDetectionEngine(
         candidateRemoved.forEach { item ->
             val targetName = targetNames[item.targetId] ?: item.targetId
             val loc = formatLocation(item, targetName)
-            if (item.accessStatus != FileAccessStatus.READABLE ||
+            if (hasMixedProviderScope || unverifiedSafOverlap) {
+                val explanation = if (hasMixedProviderScope) {
+                    "Selected SAF and MediaStore scopes may contain the same physical item, but Android provider identity could not be established; removal is UNAVAILABLE."
+                } else {
+                    "Selected SAF targets may overlap and the DocumentsProvider relationship could not be verified; removal is UNAVAILABLE."
+                }
+                removals += RemovalOrAccessLossFinding(
+                    item.targetId, targetName, item, loc,
+                    RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE, explanation
+                )
+                repoFindings += unavailableFinding(
+                    baseline.run.sessionId, baseline.run.id, current.run.id,
+                    listOf(item.id), emptyList(), comparedAtEpochMillis, explanation
+                )
+            } else if (item.accessStatus != FileAccessStatus.READABLE ||
                 item.hashStatus != FileHashStatus.SUCCESS ||
                 item.sha256 == null
             ) {
@@ -536,6 +641,19 @@ class FileChangeDetectionEngine(
         candidateAdded.forEach { item ->
             val targetName = targetNames[item.targetId] ?: item.targetId
             val loc = formatLocation(item, targetName)
+            if (hasMixedProviderScope || unverifiedSafOverlap) {
+                val explanation = if (hasMixedProviderScope) {
+                    "Selected SAF and MediaStore scopes may contain the same physical item, but Android provider identity could not be established; addition is UNAVAILABLE."
+                } else {
+                    "Selected SAF targets may overlap and the DocumentsProvider relationship could not be verified; addition is UNAVAILABLE."
+                }
+                repoFindings += unavailableFinding(
+                    baseline.run.sessionId, baseline.run.id, current.run.id,
+                    emptyList(), listOf(item.id), comparedAtEpochMillis, explanation
+                )
+                unavailableNotes += explanation
+                return@forEach
+            }
             val key = identityKey(item)
             val prevMap = prevByTargetAndKey[item.targetId].orEmpty()
             val appearedSincePrev = effectivePrevious == null || (key != null && key !in prevMap)
@@ -585,6 +703,12 @@ class FileChangeDetectionEngine(
         }
 
         // B7.11: Preserve item-level unavailable/unreadable states in current scan without treating them as deleted
+        val identityUncertainItems = buildList {
+            addAll(hashAmbiguousOld)
+            addAll(hashAmbiguousNew)
+            addAll(itemsUnavailableAgainstPartialBaseline)
+            if (hasMixedProviderScope || unverifiedSafOverlap) addAll(candidateAdded)
+        }
         val unavailableItemNotices = buildList {
             addAll(currentUnavailableItems)
             removals
@@ -603,7 +727,52 @@ class FileChangeDetectionEngine(
                         )
                     )
                 }
+            identityUncertainItems.forEach { item ->
+                val targetName = targetNames[item.targetId] ?: item.targetId
+                add(
+                    UnavailableItemNotice(
+                        targetId = item.targetId,
+                        targetDisplayName = targetName,
+                        item = item,
+                        location = formatLocation(item, targetName),
+                        accessStatus = item.accessStatus,
+                        hashStatus = item.hashStatus,
+                        wasReadableInBaseline = item.scanRunId == baseline.run.id &&
+                            item.accessStatus == FileAccessStatus.READABLE,
+                        explanation = "Provider identity is uncertain for this item; it is not classified as an addition, removal, or move."
+                    )
+                )
+            }
         }.distinctBy { "${it.targetId}:${it.item.id}" }
+
+        // Cross-provider identical content is uncertain identity, not a duplicate finding.
+        current.items
+            .filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+            .groupBy { it.sha256!! }
+            .values
+            .filter { group ->
+                val media = group.count {
+                    it.targetId.startsWith("target-images") ||
+                        it.targetId.startsWith("target-video") ||
+                        it.targetId.startsWith("target-audio") ||
+                        (targetNames[it.targetId]?.contains("image", ignoreCase = true) == true) ||
+                        (targetNames[it.targetId]?.contains("video", ignoreCase = true) == true) ||
+                        (targetNames[it.targetId]?.contains("audio", ignoreCase = true) == true)
+                }
+                val saf = group.size - media
+                media > 0 && saf > 0
+            }
+            .forEach { group ->
+                repoFindings += unavailableFinding(
+                    sessionId = baseline.run.sessionId,
+                    baselineScanId = baseline.run.id,
+                    comparisonScanId = current.run.id,
+                    beforeIds = emptyList(),
+                    afterIds = group.map { it.id },
+                    comparedAtEpochMillis = comparedAtEpochMillis,
+                    explanation = "Identical SHA-256 appears across SAF and MediaStore targets; cross-provider physical identity is unavailable, so this is not a confirmed duplicate or merge."
+                )
+            }
 
         // B7.8: Map scope-wide duplicate groups into FileChangeType.DUPLICATE findings
         duplicateGroups.forEach { group ->
@@ -638,7 +807,7 @@ class FileChangeDetectionEngine(
             removals = removals,
             accessLostNotices = accessLostNotices,
             modifications = modifications,
-            likelyMovesOrRenames = likelyMovesOrRenames,
+            likelyMovesOrRenames = likelyMovesOrRenamesInPlace,
             duplicateGroups = duplicateGroups,
             unavailableNotes = unavailableNotes.distinct(),
             repositoryFindings = distinctFindings,
@@ -689,9 +858,22 @@ class FileChangeDetectionEngine(
         return items
             .asSequence()
             .filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+            .distinctBy { representationIdentityKey(it) ?: "uri:${it.documentUri ?: it.id}" }
             .groupBy { it.sha256!! }
             .values
             .filter { it.size >= 2 }
+            .filterNot { group ->
+                val mediaEntries = group.count {
+                    it.targetId.startsWith("target-images") ||
+                        it.targetId.startsWith("target-video") ||
+                        it.targetId.startsWith("target-audio") ||
+                        (targetNames[it.targetId]?.contains("image", ignoreCase = true) == true) ||
+                        (targetNames[it.targetId]?.contains("video", ignoreCase = true) == true) ||
+                        (targetNames[it.targetId]?.contains("audio", ignoreCase = true) == true)
+                }
+                val safEntries = group.size - mediaEntries
+                mediaEntries > 0 && safEntries > 0
+            }
             .map { group ->
                 val sortedEntries = group.sortedWith(
                     compareBy<FileScanItem> { it.targetId }
@@ -827,94 +1009,104 @@ class FileChangeDetectionEngine(
         )
     }
 
-    private fun detectLikelyMovesAndRenames(
-        removedPool: List<FileScanItem>,
-        addedPool: List<FileScanItem>,
-        targetNames: Map<String, String>
-    ): List<LikelyMoveOrRenameFinding> {
-        val eligibleRemoved = removedPool.filter {
-            it.accessStatus == FileAccessStatus.READABLE &&
-                it.hashStatus == FileHashStatus.SUCCESS &&
-                it.sha256 != null
-        }
-        val eligibleAdded = addedPool.filter {
-            it.accessStatus == FileAccessStatus.READABLE &&
-                it.hashStatus == FileHashStatus.SUCCESS &&
-                it.sha256 != null
-        }
-
-        val removedByHash = eligibleRemoved.groupBy { it.sha256!! }
-        val addedByHash = eligibleAdded.groupBy { it.sha256!! }
-        val matches = mutableListOf<LikelyMoveOrRenameFinding>()
-
-        removedByHash.forEach { (hash, oldGroup) ->
-            val newGroup = addedByHash[hash].orEmpty()
-            // Conservative matching: only pair unique 1-to-1 matching SHA-256 entries with compatible size/MIME
-            // so duplicate copies are never misattributed as single-file moves.
-            if (oldGroup.size == 1 && newGroup.size == 1) {
-                val before = oldGroup.single()
-                val after = newGroup.single()
-                val sizeCompatible = before.sizeBytes == null ||
-                    after.sizeBytes == null ||
-                    before.sizeBytes == after.sizeBytes
-                val mimeCompatible = before.mimeType == null ||
-                    after.mimeType == null ||
-                    before.mimeType.equals(after.mimeType, ignoreCase = true)
-
-                if (sizeCompatible && mimeCompatible) {
-                    val beforeTargetName = targetNames[before.targetId] ?: before.targetId
-                    val afterTargetName = targetNames[after.targetId] ?: after.targetId
-                    val beforeLocation = formatLocation(before, beforeTargetName)
-                    val afterLocation = formatLocation(after, afterTargetName)
-                    val isCrossTarget = before.targetId != after.targetId
-                    val sameName = before.displayName == after.displayName
-                    val beforeParent = parentLocationOf(beforeLocation)
-                    val afterParent = parentLocationOf(afterLocation)
-                    val sameFolder = !isCrossTarget && beforeParent == afterParent
-
-                    val kind = when {
-                        sameFolder && !sameName -> MoveOrRenameKind.LIKELY_RENAMED
-                        sameName && !sameFolder -> MoveOrRenameKind.LIKELY_MOVED
-                        !sameName && !sameFolder -> MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED
-                        else -> MoveOrRenameKind.LIKELY_MOVED
-                    }
-
-                    val explanation = when (kind) {
-                        MoveOrRenameKind.LIKELY_RENAMED ->
-                            "Likely renamed from '${before.displayName ?: before.id}' to '${after.displayName ?: after.id}' in '$afterTargetName' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
-                        MoveOrRenameKind.LIKELY_MOVED ->
-                            "Likely moved from '$beforeLocation' to '$afterLocation' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
-                        MoveOrRenameKind.LIKELY_MOVED_AND_RENAMED ->
-                            "Likely moved and renamed from '$beforeLocation' to '$afterLocation' (inferred from unique matching SHA-256 ${hash.take(12)}... and size/MIME; identity is not proven)."
-                    }
-
-                    matches += LikelyMoveOrRenameFinding(
-                        beforeItem = before,
-                        afterItem = after,
-                        beforeTargetName = beforeTargetName,
-                        afterTargetName = afterTargetName,
-                        beforeLocation = beforeLocation,
-                        afterLocation = afterLocation,
-                        kind = kind,
-                        sha256 = hash,
-                        isCrossTarget = isCrossTarget,
-                        explanation = explanation
-                    )
-                }
-            }
-        }
-        return matches
-    }
-
     private fun identityKey(item: FileScanItem): String? = when {
+        !item.providerItemId.isNullOrBlank() -> "provider:${providerAuthority(item)}:${item.providerItemId}"
         !item.documentUri.isNullOrBlank() -> "uri:${item.documentUri}"
-        !item.providerItemId.isNullOrBlank() -> "provider:${item.providerItemId}"
         else -> null
     }
 
-    private fun parentLocationOf(location: String): String {
-        val lastSlash = location.lastIndexOf('/')
-        return if (lastSlash > 0) location.substring(0, lastSlash) else location
+    private fun oldCompleteForTarget(outcome: TargetScanOutcome?): Boolean =
+        outcome?.status == TargetScanStatus.COMPLETE &&
+            outcome.accessCoverage == TargetAccessCoverage.COMPLETE
+
+    private fun newCompleteForTarget(outcome: TargetScanOutcome?): Boolean =
+        outcome?.status == TargetScanStatus.COMPLETE &&
+            outcome.accessCoverage == TargetAccessCoverage.COMPLETE
+
+    private fun isSafDescendantTarget(childUri: String?, ancestorUri: String?): Boolean {
+        if (childUri.isNullOrBlank() || ancestorUri.isNullOrBlank()) return false
+        val child = externalStorageTreeDocumentId(childUri) ?: return false
+        val ancestor = externalStorageTreeDocumentId(ancestorUri) ?: return false
+        return isExternalStorageDescendant(ancestor, child)
+    }
+
+    private fun hasUnverifiedSafOverlap(targets: List<ScanTarget>): Boolean {
+        val safTargets = targets.filter { it.type == ScanTargetType.SAF_FOLDER }
+        for (i in safTargets.indices) {
+            for (j in i + 1 until safTargets.size) {
+                val first = externalStorageTreeDocumentId(safTargets[i].uri)
+                val second = externalStorageTreeDocumentId(safTargets[j].uri)
+                if (first == null || second == null) return true
+            }
+        }
+        return false
+    }
+
+    private fun hasVerifiedSafOverlap(targets: List<ScanTarget>): Boolean {
+        val safTargets = targets.filter { it.type == ScanTargetType.SAF_FOLDER }
+        return safTargets.indices.any { i ->
+            (i + 1 until safTargets.size).any { j ->
+                val first = externalStorageTreeDocumentId(safTargets[i].uri)
+                val second = externalStorageTreeDocumentId(safTargets[j].uri)
+                first != null && second != null &&
+                    (isExternalStorageDescendant(first, second) ||
+                        isExternalStorageDescendant(second, first))
+            }
+        }
+    }
+
+    private fun externalStorageTreeDocumentId(uri: String?): String? {
+        if (uri.isNullOrBlank()) return null
+        return try {
+            val parsed = java.net.URI(uri)
+            if (!parsed.authority.equals("com.android.externalstorage.documents", ignoreCase = true)) return null
+            val marker = "/tree/"
+            val rawPath = parsed.rawPath ?: return null
+            val start = rawPath.indexOf(marker)
+            if (start < 0) return null
+            val id = rawPath.substring(start + marker.length).substringBefore('/')
+            URLDecoder.decode(id, "UTF-8").takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isExternalStorageDescendant(ancestorId: String, candidateId: String): Boolean {
+        val ancestor = ancestorId.trimEnd('/')
+        val candidate = candidateId.trimEnd('/')
+        if (ancestor == candidate) return true
+        return ancestor.contains(':') &&
+            candidate.startsWith("$ancestor/")
+    }
+
+    private fun normalizeRelativePath(relativePath: String?, location: String?): String? {
+        val base = relativePath?.trim()?.trimEnd('/')
+        if (!base.isNullOrBlank()) return base.replace('\\', '/').lowercase()
+        val loc = location?.trim()?.trimEnd('/') ?: return null
+        val slash = loc.lastIndexOf('/')
+        if (slash < 0) return null
+        return loc.substring(0, slash).replace('\\', '/').lowercase()
+    }
+
+    private fun providerAuthority(item: FileScanItem): String =
+        item.documentUri
+            ?.substringAfter("://")
+            ?.substringBefore('/')
+            ?.lowercase()
+            ?: "unknown"
+
+    private fun representationIdentityKey(item: FileScanItem): String? {
+        val authority = item.documentUri
+            ?.substringAfter("://")
+            ?.substringBefore('/')
+            ?.lowercase()
+        return if (!item.providerItemId.isNullOrBlank()) {
+            "provider:${authority ?: "unknown"}:${item.providerItemId}"
+        } else if (!item.documentUri.isNullOrBlank()) {
+            "uri:${item.documentUri}"
+        } else {
+            null
+        }
     }
 
     private fun inferredFinding(
@@ -987,6 +1179,9 @@ class FileChangeDetectionEngine(
          * for SAF tree document URIs and MediaStore URIs.
          */
         fun formatLocation(item: FileScanItem, targetDisplayName: String): String {
+            if (!item.location.isNullOrBlank()) {
+                return item.location!!
+            }
             val uri = item.documentUri
             if (!uri.isNullOrBlank()) {
                 val decoded = try {

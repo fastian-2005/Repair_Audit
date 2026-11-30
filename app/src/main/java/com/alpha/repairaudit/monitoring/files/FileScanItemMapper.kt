@@ -92,7 +92,9 @@ object FileScanItemMapper {
             belongsToRepairSession = true,
             classification = resolvedClassification,
             details = combinedDetails,
-            providerItemId = metadata.providerItemId?.takeIf { it.isNotBlank() }
+            providerItemId = metadata.providerItemId?.takeIf { it.isNotBlank() },
+            relativePath = metadata.relativePath,
+            location = metadata.location?.takeIf { it.isNotBlank() }
         )
 
         val unmappedNotes = buildList {

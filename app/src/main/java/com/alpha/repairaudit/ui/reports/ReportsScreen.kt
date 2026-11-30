@@ -92,7 +92,8 @@ fun ReportsScreen(
             viewModel.onExportToDestination(
                 format = ReportExportFormat.JSON,
                 destinationUri = uri.toString(),
-                openOutputStream = { context.contentResolver.openOutputStream(uri) }
+                openOutputStream = { context.contentResolver.openOutputStream(uri) },
+                openInputStream = { context.contentResolver.openInputStream(uri) }
             )
         }
     }
@@ -104,7 +105,8 @@ fun ReportsScreen(
             viewModel.onExportToDestination(
                 format = ReportExportFormat.PDF,
                 destinationUri = uri.toString(),
-                openOutputStream = { context.contentResolver.openOutputStream(uri) }
+                openOutputStream = { context.contentResolver.openOutputStream(uri) },
+                openInputStream = { context.contentResolver.openInputStream(uri) }
             )
         }
     }

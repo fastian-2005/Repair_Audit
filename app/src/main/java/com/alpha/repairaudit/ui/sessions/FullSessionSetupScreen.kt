@@ -600,8 +600,8 @@ fun FullSessionSetupContent(
                 }
                 Text(
                     text = "• Baseline Scan: Starting captures SHA-256 baseline hashes of your selected scope before handover.\n" +
-                        "• Standby Handoff: ${if (uiState.isStandbyEnabled) "Lightweight standby is enabled and will pause automatically during the session, then resume afterward." else "Lightweight standby is currently disabled."}\n" +
-                        "• Incomplete Baselines: If any target fails enumeration, the session remains PREPARING until you confirm.\n" +
+                        "• Standby Handoff: ${if (uiState.isStandbyEnabled) "Lightweight standby continues during baseline preparation and pauses only after a complete baseline activates the session; it resumes after completion." else "Lightweight standby is currently disabled."}\n" +
+                        "• Incomplete Baselines: If any target fails enumeration, the session remains PREPARING. Confirmation authorizes a retry only; monitoring does not start on partial coverage.\n" +
                         "• Platform Limits: Standard Android logs USB attach/state signals only (not MTP file identities) and relies on Usage Access for app transitions.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -688,7 +688,7 @@ fun FullSessionSetupContent(
                             "• Storage targets: ${uiState.selectedTargets.size} (${uiState.selectedSafTargets.size} SAF, ${uiState.selectedMediaTargets.size} MediaStore)\n" +
                             "• Watched apps: ${uiState.selectedWatchedApps.size}\n" +
                             "• Periodic scan interval: $intervalSummary\n" +
-                            "• Standby handoff: ${if (uiState.isStandbyEnabled) "Lightweight Standby pauses automatically and resumes after completion" else "Standby disabled"}",
+                            "• Standby handoff: ${if (uiState.isStandbyEnabled) "Lightweight Standby continues during baseline preparation; it pauses after complete-baseline activation and resumes after completion" else "Standby disabled"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

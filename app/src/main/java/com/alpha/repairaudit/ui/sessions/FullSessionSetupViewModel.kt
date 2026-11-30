@@ -483,7 +483,7 @@ class FullSessionSetupViewModel(
                             SessionStatus.READY ->
                                 "Full repair session ${session.id} created with a fresh baseline (${session.baselineScanId ?: "ready"})."
                             SessionStatus.PREPARING ->
-                                "Session ${session.id} created, but baseline scan was incomplete. Owner confirmation is required to retry/continue."
+                                "Session ${session.id} remains PREPARING because the baseline is incomplete. Confirming authorizes a retry only; monitoring has not started."
                             else ->
                                 "Full repair session started."
                         }

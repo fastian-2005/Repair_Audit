@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.alpha.repairaudit.core.model.OperatingMode
 import com.alpha.repairaudit.core.model.OperatingModeState
+import com.alpha.repairaudit.core.model.SessionStatus
 import com.alpha.repairaudit.ui.evidence.EvidenceClassificationBadge
 import com.alpha.repairaudit.ui.permissions.ReadinessLevel
 import com.alpha.repairaudit.ui.sessions.SessionBadgeTone
@@ -178,7 +179,12 @@ fun DashboardContent(
         // 1. Current Operating Mode Card
         OperatingModeCard(
             modeState = uiState.operatingModeState,
+            sessionStatus = uiState.activeOrLatestSession
+                ?.takeIf { it.id == uiState.operatingModeState.sessionId }?.status,
             standbyEnabled = uiState.standbyPreferenceEnabled,
+            scheduleStatus = uiState.scheduleStatus,
+            hasVerifiedStandbyCollection = uiState.hasVerifiedStandbyCollection,
+            configuredPeriodicIntervalMinutes = uiState.activeOrLatestSession?.configuration?.periodicScanIntervalMinutes,
             onOpenStandbyStatus = onOpenStandbyStatus,
             onOpenStandbySettings = onOpenStandbySettings,
             onOpenMonitoringHealth = { onOpenMonitoringHealth(uiState.activeOrLatestSession?.id) }
@@ -279,24 +285,67 @@ fun DashboardContent(
 @Composable
 private fun OperatingModeCard(
     modeState: OperatingModeState,
+    sessionStatus: SessionStatus?,
     standbyEnabled: Boolean,
+    scheduleStatus: com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatus?,
+    hasVerifiedStandbyCollection: Boolean,
+    configuredPeriodicIntervalMinutes: Long?,
     onOpenStandbyStatus: () -> Unit,
     onOpenStandbySettings: () -> Unit,
     onOpenMonitoringHealth: () -> Unit
 ) {
     val (modeLabel, modeDescription, badgeColor, onBadgeColor) = when (modeState.mode) {
-        OperatingMode.FULL_REPAIR_SESSION -> Quad(
-            "Full Repair Session",
-            "Active full-mode repair audit for session ${modeState.sessionId ?: "unknown"}.",
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        OperatingMode.LIGHTWEIGHT_STANDBY -> Quad(
-            "Lightweight Standby",
-            "Periodic low-overhead WorkManager standby monitoring is running.",
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
+        OperatingMode.FULL_REPAIR_SESSION -> {
+            val scanSummary = when {
+                configuredPeriodicIntervalMinutes == null ->
+                    "Periodic file scans: Baseline & Final only."
+                scheduleStatus?.periodicFileScanWork?.isScheduled == true ->
+                    "Periodic file scan WorkManager job: ${scheduleStatus.periodicFileScanWork.stateLabel} (every ${configuredPeriodicIntervalMinutes}m)."
+                scheduleStatus != null ->
+                    "Periodic file scan configured (${configuredPeriodicIntervalMinutes}m), WorkManager status: ${scheduleStatus.periodicFileScanWork.stateLabel}."
+                else ->
+                    "Periodic file scan interval: ${configuredPeriodicIntervalMinutes}m."
+            }
+            val statusSummary = when (sessionStatus) {
+                SessionStatus.ACTIVE ->
+                    "Monitoring is active for session ${modeState.sessionId}."
+                SessionStatus.INTERRUPTED ->
+                    "Session ${modeState.sessionId} is interrupted; missed activity was not reconstructed."
+                SessionStatus.AWAITING_FINAL_SCAN ->
+                    "Ongoing monitoring has stopped; the final scan/report is pending."
+                SessionStatus.READY ->
+                    "The complete baseline is saved; session activation is being finalized. Ongoing monitoring has not started yet."
+                SessionStatus.PREPARING ->
+                    "Baseline preparation is incomplete. Ongoing monitoring has not started."
+                else ->
+                    "Session state is unavailable. Do not assume monitoring is active."
+            }
+            Quad(
+                if (sessionStatus == SessionStatus.ACTIVE) "Full Repair Session" else "Full Session Status",
+                "$statusSummary $scanSummary",
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        OperatingMode.LIGHTWEIGHT_STANDBY -> {
+            val standbyWork = scheduleStatus?.standbyWork
+            val desc = when {
+                standbyWork != null && !standbyWork.isScheduled ->
+                    "Standby mode preference is active, but WorkManager periodic job is NOT scheduled (${standbyWork.stateLabel})."
+                standbyWork != null && hasVerifiedStandbyCollection ->
+                    "WorkManager periodic standby is scheduled (${standbyWork.stateLabel}) and actively collecting."
+                standbyWork != null ->
+                    "WorkManager periodic standby is scheduled (${standbyWork.stateLabel}); awaiting first verified collection."
+                else ->
+                    "Lightweight standby mode is selected."
+            }
+            Quad(
+                "Lightweight Standby",
+                desc,
+                MaterialTheme.colorScheme.secondaryContainer,
+                MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
         OperatingMode.INACTIVE -> Quad(
             "Inactive",
             "No background standby or repair session monitoring is currently active.",

@@ -22,6 +22,7 @@ import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.SessionStatus
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.core.model.UsbConnectionState
 import com.alpha.repairaudit.core.model.UsbModeSource
 import com.alpha.repairaudit.monitoring.files.FileAuditAnalysisResult
@@ -175,7 +176,8 @@ data class ReportTargetOutcomeItem(
     val status: TargetScanStatus,
     val enumeratedCount: Int,
     val hashedCount: Int,
-    val details: String?
+    val details: String?,
+    val accessCoverage: TargetAccessCoverage = TargetAccessCoverage.COMPLETE
 )
 
 data class ReportScanCompletionItem(

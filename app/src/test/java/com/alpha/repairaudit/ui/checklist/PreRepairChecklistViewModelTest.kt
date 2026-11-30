@@ -13,6 +13,8 @@ import com.alpha.repairaudit.core.model.ScanTarget
 import com.alpha.repairaudit.core.model.ScanTargetType
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.SessionStatus
+import com.alpha.repairaudit.core.model.TargetScanOutcome
+import com.alpha.repairaudit.core.model.TargetScanStatus
 import com.alpha.repairaudit.fake.FakeFileInventoryRepository
 import com.alpha.repairaudit.fake.FakeOperatingModeRepository
 import com.alpha.repairaudit.fake.FakeSessionRepository
@@ -89,6 +91,7 @@ class PreRepairChecklistViewModelTest {
             mediaStoreAccessManager = mediaManager,
             operatingModeRepository = FakeOperatingModeRepository(store),
             sessionRepository = FakeSessionRepository(store),
+            fileInventoryRepository = inventory,
             coroutineScope = scope
         )
     }
@@ -144,6 +147,12 @@ class PreRepairChecklistViewModelTest {
                 startedAtEpochMillis = RepairAuditFixtures.REFERENCE_TIME,
                 baselineScanId = baselineId
             )
+        )
+        val readySession = sessions.getSession(sessionId)!!
+        sessions.updateSession(
+            sessionId,
+            SessionStatus.READY,
+            readySession.copy(status = SessionStatus.ACTIVE)
         )
         modes.setStandbyEnabled(true)
         modes.updateOperatingMode(
@@ -236,7 +245,8 @@ class PreRepairChecklistViewModelTest {
             assertFalse(vm.uiState.value.canProceedToHandover)
 
             vm.onAcknowledgeWarningsChanged(true)
-            assertTrue(vm.uiState.value.canProceedToHandover)
+            assertFalse(vm.uiState.value.hasValidActiveBaseline)
+            assertFalse(vm.uiState.value.canProceedToHandover)
 
             val emitted = mutableListOf<PreRepairChecklistAction>()
             val job = scope.launch { vm.actions.collect { emitted.add(it) } }
@@ -252,6 +262,61 @@ class PreRepairChecklistViewModelTest {
                 emitted
             )
             job.cancel()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun incompleteBaselineCannotBeAcknowledgedAsHandoverReadiness() = runBlocking {
+        val store = FakeStore()
+        val inventory = FakeFileInventoryRepository(store)
+        val sessions = FakeSessionRepository(store)
+        val modes = FakeOperatingModeRepository(store)
+        val target = ScanTarget(
+            RepairAuditFixtures.TARGET_ID,
+            ScanTargetType.SAF_FOLDER,
+            "Documents",
+            RepairAuditFixtures.TARGET_URI
+        )
+        val session = RepairAuditFixtures.session(SessionStatus.PREPARING, "s-incomplete-handover").let {
+            it.copy(configuration = it.configuration.copy(scanTargets = listOf(target)))
+        }
+        sessions.createSession(session)
+        modes.updateOperatingMode(
+            OperatingMode.INACTIVE,
+            null,
+            OperatingMode.FULL_REPAIR_SESSION,
+            session.id,
+            RepairAuditFixtures.REFERENCE_TIME
+        )
+        val partialRun = ScanRun(
+            id = "partial-${session.id}",
+            sessionId = session.id,
+            type = ScanType.BASELINE,
+            status = ScanStatus.PARTIAL,
+            requestedAtEpochMillis = RepairAuditFixtures.REFERENCE_TIME,
+            startedAtEpochMillis = RepairAuditFixtures.REFERENCE_TIME + 1,
+            endedAtEpochMillis = RepairAuditFixtures.REFERENCE_TIME + 2,
+            targetIds = listOf(target.id),
+            targetOutcomes = listOf(
+                TargetScanOutcome(target.id, TargetScanStatus.PARTIAL, 0, 0, "Enumeration incomplete")
+            ),
+            itemCount = 0,
+            hashedCount = 0,
+            details = "Partial baseline"
+        )
+        inventory.saveScanResult(FileScanResult(partialRun, emptyList()))
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = buildVm(store, scope)
+            vm.onExternalReceiptSavedChanged(true)
+            vm.onAcknowledgeWarningsChanged(true)
+
+            assertEquals(ChecklistItemState.ATTENTION_REQUIRED, vm.uiState.value.standbyAndSessionState)
+            assertFalse(vm.uiState.value.hasValidActiveBaseline)
+            assertFalse(vm.uiState.value.canProceedToHandover)
         } finally {
             scope.cancel()
         }

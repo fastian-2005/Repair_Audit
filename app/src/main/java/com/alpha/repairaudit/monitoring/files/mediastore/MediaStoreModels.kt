@@ -5,6 +5,7 @@ import com.alpha.repairaudit.core.model.FileAccessStatus
 import com.alpha.repairaudit.core.model.FileHashStatus
 import com.alpha.repairaudit.core.model.FileScanItem
 import com.alpha.repairaudit.core.model.ScanTargetType
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 
 /**
  * MediaStore collection categories supported by the V1 audit scanner.
@@ -169,6 +170,12 @@ data class MediaStoreItem(
             failureDetails?.takeIf { it.isNotBlank() },
             isTrashed?.let { "isTrashed=$it" }
         ).joinToString("; ").ifBlank { null }
+        val location = when {
+            !relativePath.isNullOrBlank() && !displayName.isNullOrBlank() ->
+                "${relativePath.trimEnd('/')}/$displayName"
+            !relativePath.isNullOrBlank() -> relativePath
+            else -> documentUri.takeIf { it.isNotBlank() }
+        }
 
         return FileScanItem(
             id = id,
@@ -187,7 +194,9 @@ data class MediaStoreItem(
             scannedAtEpochMillis = scannedAtEpochMillis,
             classification = classification,
             details = combinedDetails,
-            providerItemId = mediaId?.takeIf { it.isNotBlank() }
+            providerItemId = mediaId?.takeIf { it.isNotBlank() },
+            relativePath = relativePath?.takeIf { it.isNotBlank() },
+            location = location
         )
     }
 }
@@ -206,5 +215,10 @@ data class MediaStoreScanResult(
     val isTruncated: Boolean = false,
     val isPhotoPickerSelection: Boolean = false,
     val isComplete: Boolean = true,
-    val isEnumerationComplete: Boolean = isComplete
+    val isEnumerationComplete: Boolean = isComplete,
+    val accessCoverage: TargetAccessCoverage =
+        if (accessLevel == PermissionAccessLevel.PARTIAL) TargetAccessCoverage.PARTIAL
+        else if (accessLevel == PermissionAccessLevel.FULL) TargetAccessCoverage.COMPLETE
+        else TargetAccessCoverage.UNAVAILABLE,
+    val consistencyWarnings: List<String> = emptyList()
 )

@@ -19,7 +19,7 @@ data class RepairSession(
     val id: String,
     val status: SessionStatus,
     val createdAtEpochMillis: Long,
-    /** Entry into full-mode preparation/collection, not proof of physical handover. */
+    /** Monitoring start after a complete baseline; null while the session is PREPARING. */
     val startedAtEpochMillis: Long?,
     /** Set only when terminal processing finishes. */
     val endedAtEpochMillis: Long?,

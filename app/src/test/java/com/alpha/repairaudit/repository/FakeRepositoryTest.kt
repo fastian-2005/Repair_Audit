@@ -69,7 +69,7 @@ class FakeRepositoryTest {
         val initialNow = RepairAuditFixtures.REFERENCE_TIME + 10L
         var now = initialNow
         val store = FakeStore(FakeState(modeState = OperatingModeState(
-            OperatingMode.FULL_REPAIR_SESSION, sessionId, now)))
+            OperatingMode.LIGHTWEIGHT_STANDBY, null, now), standbyEnabled = true))
         val sessions = FakeSessionRepository(store)
         val modes = FakeOperatingModeRepository(store)
         val inventory = FakeFileInventoryRepository(store)
@@ -96,6 +96,7 @@ class FakeRepositoryTest {
         val updated = sessions.getSession(sessionId)
         assertEquals(SessionStatus.ACTIVE, updated?.status)
         assertEquals("baseline-retry-${initialNow + 1}", updated?.baselineScanId)
+        assertEquals(OperatingMode.FULL_REPAIR_SESSION, modes.getModeState().mode)
     }
 
 }

@@ -6,13 +6,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Coordinates PIN creation, PBKDF2 verification, and serialized retry/lockout enforcement
- * for B5.1–B5.4.
+ * Coordinates PIN creation, PBKDF2 verification, and serialized monotonic retry/lockout
+ * enforcement for B5.1-B5.4.
+ *
+ * The [clock] lambda provides the current "now" timestamp in the same domain as the values
+ * stored in [PinRetryState]. In production (AppContainer) this should be
+ * `SystemClock.elapsedRealtime()` for monotonic behaviour; the default of
+ * `System.currentTimeMillis()` preserves backwards-compatibility with existing pure-JVM unit
+ * tests that do not have access to Robolectric or mocked Android clocks.
  */
 class PinAuthManager(
     private val credentialStore: PinCredentialStore,
     private val retryPolicy: PinRetryPolicy = PinRetryPolicy(),
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val bootCountProvider: () -> Int = { credentialStore.currentBootCount() }
 ) {
     private val authMutex = Mutex()
 
@@ -22,9 +29,13 @@ class PinAuthManager(
 
     suspend fun hasPin(): Boolean = credentialStore.hasPin()
 
-    suspend fun getCurrentBlockStatus(): PinBlockStatus {
-        val state = credentialStore.getRetryState()
-        return retryPolicy.evaluateBlockStatus(state, clock())
+    fun getKeySecurityInfo(): KeystoreSecurityInfo = credentialStore.getKeySecurityInfo()
+
+    suspend fun getCurrentBlockStatus(): PinBlockStatus = authMutex.withLock {
+        val now = clock()
+        val bootCount = bootCountProvider()
+        val state = reconcileStateIfRebooted(credentialStore.getRetryState(), now, bootCount)
+        retryPolicy.evaluateBlockStatus(state, now, bootCount)
     }
 
     /**
@@ -60,10 +71,10 @@ class PinAuthManager(
 
     /**
      * Verifies [pin] against the stored salted PBKDF2 verifier while enforcing retry delays and
-     * temporary lockouts under [authMutex].
+     * temporary lockouts under [authMutex] using the monotonic elapsed-realtime clock.
      */
     suspend fun verifyPin(pin: String): PinVerificationOutcome = authMutex.withLock {
-        verifyPinLocked(pin, clock())
+        verifyPinLocked(pin, clock(), bootCountProvider())
     }
 
     /**
@@ -76,13 +87,14 @@ class PinAuthManager(
         confirmNewPin: String
     ): PinResetResult = authMutex.withLock {
         val now = clock()
+        val bootCount = bootCountProvider()
         try {
             if (!credentialStore.hasPin()) {
                 return@withLock PinResetResult.NotConfigured
             }
 
-            val currentRetryState = credentialStore.getRetryState()
-            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, now)
+            val currentRetryState = reconcileStateIfRebooted(credentialStore.getRetryState(), now, bootCount)
+            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, now, bootCount)
             if (blockStatus.isBlocked) {
                 return@withLock PinResetResult.Blocked(
                     remainingMillis = blockStatus.remainingMillis,
@@ -111,7 +123,7 @@ class PinAuthManager(
                 PinValidationResult.Valid -> Unit
             }
 
-            when (val verification = verifyPinLocked(currentPin, now)) {
+            when (val verification = verifyPinLocked(currentPin, now, bootCount)) {
                 PinVerificationOutcome.Success -> {
                     val newChars = newPin.toCharArray()
                     try {
@@ -152,13 +164,14 @@ class PinAuthManager(
      */
     suspend fun resetAndClearCredentials(currentPin: String): PinResetResult = authMutex.withLock {
         val now = clock()
+        val bootCount = bootCountProvider()
         try {
             if (!credentialStore.hasPin()) {
                 return@withLock PinResetResult.NotConfigured
             }
 
-            val currentRetryState = credentialStore.getRetryState()
-            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, now)
+            val currentRetryState = reconcileStateIfRebooted(credentialStore.getRetryState(), now, bootCount)
+            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, now, bootCount)
             if (blockStatus.isBlocked) {
                 return@withLock PinResetResult.Blocked(
                     remainingMillis = blockStatus.remainingMillis,
@@ -177,7 +190,7 @@ class PinAuthManager(
                 )
             }
 
-            when (val verification = verifyPinLocked(currentPin, now)) {
+            when (val verification = verifyPinLocked(currentPin, now, bootCount)) {
                 PinVerificationOutcome.Success -> {
                     credentialStore.clearAll()
                     PinResetResult.CredentialsCleared
@@ -207,15 +220,40 @@ class PinAuthManager(
         }
     }
 
-    private suspend fun verifyPinLocked(pin: String, now: Long): PinVerificationOutcome {
+    private suspend fun reconcileStateIfRebooted(
+        rawState: PinRetryState,
+        nowElapsed: Long,
+        bootCount: Int
+    ): PinRetryState {
+        val reconciled = retryPolicy.reconcileForReboot(rawState, nowElapsed, bootCount)
+        if (reconciled != rawState) {
+            credentialStore.updateRetryState(reconciled)
+        }
+        return reconciled
+    }
+
+    private suspend fun verifyPinLocked(
+        pin: String,
+        nowElapsed: Long,
+        bootCount: Int
+    ): PinVerificationOutcome {
         try {
             if (!credentialStore.hasPin()) {
                 return PinVerificationOutcome.NotConfigured
             }
 
-            val currentRetryState = credentialStore.getRetryState()
-            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, now)
+            val currentRetryState = reconcileStateIfRebooted(credentialStore.getRetryState(), nowElapsed, bootCount)
+            val blockStatus = retryPolicy.evaluateBlockStatus(currentRetryState, nowElapsed, bootCount)
             if (blockStatus.isBlocked) {
+                // Advance monotonic checkpoint within the same boot on explicit attempt while blocked
+                // so a subsequent reboot does not unnecessarily expand already-elapsed wait time.
+                if (nowElapsed > currentRetryState.lastAttemptElapsedRealtimeMillis &&
+                    (bootCount < 0 || currentRetryState.blockBootCount < 0 || bootCount == currentRetryState.blockBootCount)
+                ) {
+                    credentialStore.updateRetryState(
+                        currentRetryState.copy(lastAttemptElapsedRealtimeMillis = nowElapsed)
+                    )
+                }
                 return PinVerificationOutcome.Blocked(
                     remainingMillis = blockStatus.remainingMillis,
                     isLockout = blockStatus.isLockout,
@@ -228,7 +266,7 @@ class PinAuthManager(
             }
 
             if (pin.isEmpty() || !pin.all { it in '0'..'9' }) {
-                val decision = retryPolicy.recordFailure(currentRetryState, now)
+                val decision = retryPolicy.recordFailure(currentRetryState, nowElapsed, bootCount)
                 credentialStore.updateRetryState(decision.nextState)
                 return buildInvalidOutcome(decision)
             }
@@ -246,7 +284,7 @@ class PinAuthManager(
                 }
                 PinVerificationOutcome.Success
             } else {
-                val decision = retryPolicy.recordFailure(currentRetryState, now)
+                val decision = retryPolicy.recordFailure(currentRetryState, nowElapsed, bootCount)
                 credentialStore.updateRetryState(decision.nextState)
                 buildInvalidOutcome(decision)
             }

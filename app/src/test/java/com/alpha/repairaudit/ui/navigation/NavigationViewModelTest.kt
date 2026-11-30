@@ -85,6 +85,20 @@ class FakeSetupStateStore(
 class NavigationViewModelTest {
 
     @Test
+    fun monitoringHealthRoute_resolvesTitleAndKeepsBackControl() {
+        assertEquals(
+            "Monitoring Health",
+            resolveSubScreenTitle(
+                RepairAuditRoute.MonitoringHealth.createRoute("session-123")
+            )
+        )
+        assertEquals(
+            "Monitoring Health",
+            resolveSubScreenTitle(RepairAuditRoute.MonitoringHealth.route)
+        )
+    }
+
+    @Test
     fun resolveStartDestination_handlesFirstTimeAndReturningStates() {
         assertEquals(
             RepairAuditRoute.Welcome.route,

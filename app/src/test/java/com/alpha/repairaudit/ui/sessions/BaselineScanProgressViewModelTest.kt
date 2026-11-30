@@ -168,6 +168,18 @@ class BaselineScanProgressViewModelTest {
             it.copy(configuration = it.configuration.copy(scanTargets = listOf(target)))
         }
         sessions.createSession(session)
+        inventory.saveScanRun(
+            ScanRun(
+                id = "baseline-s-live",
+                sessionId = session.id,
+                type = ScanType.BASELINE,
+                status = ScanStatus.PENDING,
+                requestedAtEpochMillis = now,
+                startedAtEpochMillis = null,
+                endedAtEpochMillis = null,
+                targetIds = listOf(target.id)
+            )
+        )
 
         val vm = buildVm()
         vm.loadSession(session.id)
@@ -209,6 +221,83 @@ class BaselineScanProgressViewModelTest {
         assertEquals("secret.pdf", state.progress?.currentFileName)
         assertEquals(1, state.progress?.errors?.size)
         assertEquals(ReportCoverage.PARTIAL, state.reportCoverage)
+    }
+
+    @Test
+    fun progressFromDifferentScanIsIgnoredAndCannotEnablePartialConfirmation() = runBlocking {
+        val target = ScanTarget(
+            id = RepairAuditFixtures.TARGET_ID,
+            type = ScanTargetType.SAF_FOLDER,
+            displayName = "Documents",
+            uri = RepairAuditFixtures.TARGET_URI
+        )
+        val session = RepairAuditFixtures.session(SessionStatus.PREPARING, "s-progress-scope").let {
+            it.copy(configuration = it.configuration.copy(scanTargets = listOf(target)))
+        }
+        sessions.createSession(session)
+
+        val baselineId = "baseline-${session.id}"
+        val baselineItem = FileScanItem(
+            id = "$baselineId:0",
+            scanRunId = baselineId,
+            sessionId = session.id,
+            targetId = target.id,
+            displayName = "ok.txt",
+            documentUri = "${target.uri}/ok.txt",
+            mimeType = "text/plain",
+            sizeBytes = 10L,
+            createdAtEpochMillis = null,
+            modifiedAtEpochMillis = now,
+            sha256 = "e".repeat(64),
+            hashStatus = FileHashStatus.SUCCESS,
+            accessStatus = FileAccessStatus.READABLE,
+            scannedAtEpochMillis = now,
+            classification = EvidenceClassification.OBSERVED
+        )
+        val baselineRun = ScanRun(
+            id = baselineId,
+            sessionId = session.id,
+            type = ScanType.BASELINE,
+            status = ScanStatus.COMPLETED,
+            requestedAtEpochMillis = now,
+            startedAtEpochMillis = now + 1,
+            endedAtEpochMillis = now + 2,
+            targetIds = listOf(target.id),
+            targetOutcomes = listOf(TargetScanOutcome(target.id, TargetScanStatus.COMPLETE, 1, 1)),
+            itemCount = 1,
+            hashedCount = 1
+        )
+        inventory.saveScanResult(FileScanResult(baselineRun, listOf(baselineItem)))
+
+        val vm = buildVm()
+        vm.loadSession(session.id)
+        tracker.publish(
+            BaselineScanProgress(
+                sessionId = session.id,
+                scanRunId = "unrelated-periodic-scan",
+                phase = ScanProgressPhase.PARTIAL,
+                discoveredFilesCount = 20,
+                scannedFilesCount = 2,
+                hashedFilesCount = 1,
+                failedFilesCount = 1,
+                errors = listOf(
+                    ScanProgressError(
+                        targetId = target.id,
+                        targetName = "Documents",
+                        hashStatus = FileHashStatus.PERMISSION_DENIED,
+                        message = "Unrelated scan permission error"
+                    )
+                ),
+                reportCoverage = ReportCoverage.PARTIAL,
+                updatedAtEpochMillis = now
+            )
+        )
+
+        val state = vm.uiState.value
+        assertEquals(baselineId, state.progress?.scanRunId)
+        assertEquals(1, state.progress?.discoveredFilesCount)
+        assertFalse(state.hasPartialFailures)
+        assertFalse(state.canProceedWithPartialBaseline)
     }
 
     @Test
@@ -308,16 +397,92 @@ class BaselineScanProgressViewModelTest {
         vm.onConfirmPartialBaselineProceed()
         val after = vm.uiState.value
         assertFalse(after.isPartialConfirmationDialogVisible)
-        assertTrue(after.partialConfirmedByOwner)
+        assertNotNull(after.baselineRun)
+        assertTrue(after.baselineRun?.id != scanId)
+        assertFalse(after.partialConfirmedByOwner)
         assertEquals(ReportCoverage.PARTIAL, after.reportCoverage)
         assertNotNull(after.receipt)
         assertEquals(ReportCoverage.PARTIAL, after.receipt?.scanCoverage)
+        assertTrue(after.statusMessage?.contains("has not started") == true)
 
         // EvidenceRepository must contain the partial baseline confirmation record
         val evRecords = evidence.getEvidence(RecordScope.Session(session.id))
         assertTrue(evRecords.any {
-            it.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] == "true" &&
+            it.sourceReference == com.alpha.repairaudit.core.model.RecordReference(
+                com.alpha.repairaudit.core.model.SourceRecordType.SCAN_RUN,
+                scanId
+            ) &&
+                it.details[BaselineReceiptGenerator.KEY_PARTIAL_CONFIRMED] == "true" &&
                 it.details[BaselineReceiptGenerator.KEY_REPORT_COVERAGE] == ReportCoverage.PARTIAL.name
         })
+    }
+
+    @Test
+    fun completeRetryStartsSessionAndDoesNotInheritEarlierPartialConfirmation() = runBlocking {
+        val target = ScanTarget(
+            id = RepairAuditFixtures.TARGET_ID,
+            type = ScanTargetType.SAF_FOLDER,
+            displayName = "Documents",
+            uri = RepairAuditFixtures.TARGET_URI
+        )
+        val session = RepairAuditFixtures.session(SessionStatus.PREPARING, "s-complete-retry").let {
+            it.copy(configuration = it.configuration.copy(scanTargets = listOf(target)))
+        }
+        sessions.createSession(session)
+        modes.updateOperatingMode(
+            com.alpha.repairaudit.core.model.OperatingMode.INACTIVE,
+            null,
+            com.alpha.repairaudit.core.model.OperatingMode.FULL_REPAIR_SESSION,
+            session.id,
+            now
+        )
+        val scanId = "baseline-${session.id}"
+        val item = FileScanItem(
+            id = "$scanId:0",
+            scanRunId = scanId,
+            sessionId = session.id,
+            targetId = target.id,
+            displayName = "offline.jpg",
+            documentUri = "${target.uri}/offline.jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 200L,
+            createdAtEpochMillis = null,
+            modifiedAtEpochMillis = now,
+            sha256 = null,
+            hashStatus = FileHashStatus.CLOUD_ITEM_OFFLINE,
+            accessStatus = FileAccessStatus.CLOUD_ITEM_OFFLINE,
+            scannedAtEpochMillis = now,
+            classification = EvidenceClassification.UNAVAILABLE,
+            details = "Cloud item offline"
+        )
+        val run = ScanRun(
+            id = scanId,
+            sessionId = session.id,
+            type = ScanType.BASELINE,
+            status = ScanStatus.PARTIAL,
+            requestedAtEpochMillis = now,
+            startedAtEpochMillis = now + 1,
+            endedAtEpochMillis = now + 2,
+            targetIds = listOf(target.id),
+            targetOutcomes = listOf(TargetScanOutcome(target.id, TargetScanStatus.PARTIAL, 1, 0, "Partial baseline")),
+            itemCount = 1,
+            hashedCount = 0,
+            details = "Partial baseline"
+        )
+        inventory.saveScanResult(FileScanResult(run, listOf(item)))
+
+        val vm = buildVm(retrySucceeds = true)
+        vm.loadSession(session.id)
+        vm.onRequestPartialBaselineProceed()
+        vm.onConfirmPartialBaselineProceed()
+
+        val state = vm.uiState.value
+        assertEquals(SessionStatus.ACTIVE, state.session?.status)
+        assertTrue(state.baselineRun?.id != scanId)
+        assertFalse(state.partialConfirmedByOwner)
+        assertEquals(ReportCoverage.COMPLETE_SELECTED_SCOPE, state.receipt?.scanCoverage)
+        assertFalse(state.receipt?.partialBaselineConfirmedByOwner ?: true)
+        assertTrue(state.statusMessage?.contains("complete selected-scope baseline") == true)
+        assertTrue(state.statusMessage?.contains("session is ACTIVE") == true)
     }
 }

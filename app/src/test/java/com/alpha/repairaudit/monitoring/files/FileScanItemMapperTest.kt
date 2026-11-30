@@ -28,6 +28,7 @@ class FileScanItemMapperTest {
             displayName = "receipt.jpg",
             providerAuthority = "media",
             location = "Pictures/receipt.jpg",
+            relativePath = "Pictures/",
             mimeType = "image/jpeg",
             sizeBytes = 4096L,
             createdAtEpochMillis = 1_700_000_000_000L,
@@ -72,6 +73,8 @@ class FileScanItemMapperTest {
         assertTrue(item.belongsToRepairSession)
         assertEquals(EvidenceClassification.OBSERVED, item.classification)
         assertEquals("10", item.providerItemId)
+        assertEquals("Pictures/", item.relativePath)
+        assertEquals("Pictures/receipt.jpg", item.location)
         assertNull(item.details)
     }
 
@@ -108,6 +111,8 @@ class FileScanItemMapperTest {
         assertTrue(mappedTrashed.item.details?.contains("isTrashed=true") == true)
         assertTrue(mappedTrashed.unmappedNotes.any { it.contains("isTrashed=true") })
         assertEquals(1_700_000_100_000L, mappedTrashed.item.createdAtEpochMillis)
+        assertEquals("DCIM/", mappedTrashed.item.relativePath)
+        assertEquals("DCIM/trashed.jpg", mappedTrashed.item.location)
 
         val notTrashed = trashedItem.copy(isTrashed = false)
         val mappedNotTrashed = FileScanItemMapper.mapMediaStoreItem(

@@ -239,7 +239,7 @@ fun RepairSessionsContent(
                     Text(
                         text = when (uiState.modeState?.mode) {
                             OperatingMode.LIGHTWEIGHT_STANDBY ->
-                                "Operating Mode: Lightweight Standby is active. Starting a Full Repair Session will pause standby automatically and restore it afterward."
+                                "Operating Mode: Lightweight Standby is active. Standby continues through baseline preparation and pauses only after a complete baseline activates monitoring; it is restored after completion."
                             else ->
                                 "Operating Mode: Inactive. Configure your monitoring scope and confirm a new session before handing over the device."
                         },

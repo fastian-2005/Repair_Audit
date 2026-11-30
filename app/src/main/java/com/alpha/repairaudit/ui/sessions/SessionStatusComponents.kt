@@ -330,7 +330,8 @@ fun SessionScopeAndScansCard(
     session: RepairSession,
     scans: List<ScanRun>,
     reportSummary: ReportSummary?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    periodicScanSchedule: com.alpha.repairaudit.monitoring.scheduling.WorkScheduleSummary? = null
 ) {
     val orderedScans = scans.sortedByDescending { it.requestedAtEpochMillis }
 
@@ -351,6 +352,25 @@ fun SessionScopeAndScansCard(
                 fontWeight = FontWeight.SemiBold
             )
 
+            val periodicScheduleLine = when {
+                session.configuration.periodicScanIntervalMinutes == null ->
+                    "Baseline & Final only"
+                session.status !in setOf(
+                    com.alpha.repairaudit.core.model.SessionStatus.ACTIVE,
+                    com.alpha.repairaudit.core.model.SessionStatus.INTERRUPTED
+                ) ->
+                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min — Stopped (session ${session.status.name})"
+                periodicScanSchedule != null &&
+                    periodicScanSchedule.isScheduled &&
+                    (periodicScanSchedule.scheduledSessionId == null ||
+                        periodicScanSchedule.scheduledSessionId == session.id) ->
+                    "Scheduled via WorkManager every ${session.configuration.periodicScanIntervalMinutes} min (${periodicScanSchedule.stateLabel})"
+                periodicScanSchedule != null ->
+                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min — NOT scheduled (${periodicScanSchedule.stateLabel})"
+                else ->
+                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min"
+            }
+
             Text(
                 text = buildString {
                     appendLine("Targets (${session.configuration.scanTargets.size}): " +
@@ -358,8 +378,7 @@ fun SessionScopeAndScansCard(
                     appendLine("Watched Apps (${session.configuration.watchedApps.size}): " +
                         if (session.configuration.watchedApps.isEmpty()) "None"
                         else session.configuration.watchedApps.joinToString { it.appLabelSnapshot ?: it.packageName })
-                    appendLine("Periodic Check Interval: " +
-                        (session.configuration.periodicScanIntervalMinutes?.let { "Every $it min" } ?: "Baseline & Final only"))
+                    appendLine("Periodic Check Interval: $periodicScheduleLine")
                     append("Standby Before Session: " +
                         if (session.configuration.standbyEnabledBeforeSession) "Enabled (auto-paused during session)" else "Disabled")
                 },

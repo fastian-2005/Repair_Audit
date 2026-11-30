@@ -17,6 +17,7 @@ import com.alpha.repairaudit.core.model.ScanRun
 import com.alpha.repairaudit.core.model.ScanStatus
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.monitoring.files.FileAuditAnalysisResult
 import com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine
@@ -249,15 +250,22 @@ class AuditReportAssembler(
         }
         if (baselineRun.status != ScanStatus.COMPLETED || !baselineRun.isCompleteSelectedScope) {
             val problematic = baselineRun.targetOutcomes
-                .filter { it.status != TargetScanStatus.COMPLETE }
+                .filter {
+                    it.status != TargetScanStatus.COMPLETE ||
+                        it.accessCoverage != TargetAccessCoverage.COMPLETE ||
+                        !it.details.isNullOrBlank()
+                }
                 .joinToString("; ") { outcome ->
                     val name = targetMap[outcome.targetId]?.displayName ?: outcome.targetId
-                    "$name=${outcome.status.name}"
+                    "$name=${outcome.status.name}/access=${outcome.accessCoverage.name}"
                 }
             val suffix = if (problematic.isNotBlank()) " Incomplete targets: $problematic." else ""
             return "Partial baseline inventory (${baselineRun.status.name}): baseline scan (${baselineRun.id}) did not cover 100% of the selected scope.$suffix"
         }
-        val degradedOutcomes = baselineRun.targetOutcomes.filter { it.status != TargetScanStatus.COMPLETE }
+        val degradedOutcomes = baselineRun.targetOutcomes.filter {
+            it.status != TargetScanStatus.COMPLETE ||
+                it.accessCoverage != TargetAccessCoverage.COMPLETE
+        }
         if (degradedOutcomes.isNotEmpty()) {
             val names = degradedOutcomes.joinToString { targetMap[it.targetId]?.displayName ?: it.targetId }
             return "Partial baseline inventory: target(s) [$names] completed with degraded/partial status."
@@ -277,11 +285,17 @@ class AuditReportAssembler(
         }
         val baselineComplete = baselineRun.status == ScanStatus.COMPLETED &&
             baselineRun.isCompleteSelectedScope &&
-            baselineRun.targetOutcomes.all { it.status == TargetScanStatus.COMPLETE }
+            baselineRun.targetOutcomes.all {
+                it.status == TargetScanStatus.COMPLETE &&
+                    it.accessCoverage == TargetAccessCoverage.COMPLETE
+            }
         val finalComplete = finalRun != null &&
             finalRun.status == ScanStatus.COMPLETED &&
             finalRun.isCompleteSelectedScope &&
-            finalRun.targetOutcomes.all { it.status == TargetScanStatus.COMPLETE }
+            finalRun.targetOutcomes.all {
+                it.status == TargetScanStatus.COMPLETE &&
+                    it.accessCoverage == TargetAccessCoverage.COMPLETE
+            }
         return if (baselineComplete && finalComplete) {
             ReportCoverage.COMPLETE_SELECTED_SCOPE
         } else {
@@ -740,7 +754,8 @@ class AuditReportAssembler(
                         status = outcome.status,
                         enumeratedCount = outcome.enumeratedCount,
                         hashedCount = outcome.hashedCount,
-                        details = outcome.details
+                        details = outcome.details,
+                        accessCoverage = outcome.accessCoverage
                     )
                 },
                 details = scan.details
@@ -823,10 +838,13 @@ class AuditReportAssembler(
             }
             monitoringCoverage.scans
                 .flatMap { it.targetOutcomes }
-                .filter { it.status != TargetScanStatus.COMPLETE }
-                .distinctBy { "${it.targetId}:${it.status}" }
+                .filter {
+                    it.status != TargetScanStatus.COMPLETE ||
+                        it.accessCoverage != TargetAccessCoverage.COMPLETE
+                }
+                .distinctBy { "${it.targetId}:${it.status}:${it.accessCoverage}" }
                 .forEach { outcome ->
-                    add("Storage target '${outcome.targetName}' had ${outcome.status.name} scan outcome${outcome.details?.let { ": $it" } ?: "."}")
+                    add("Storage target '${outcome.targetName}' had ${outcome.status.name} enumeration and ${outcome.accessCoverage.name} access coverage${outcome.details?.let { ": $it" } ?: "."}")
                 }
             if (fileIntegrity.unavailableFiles.isNotEmpty()) {
                 add("${fileIntegrity.unavailableFiles.size} file item(s) could not be read or hashed (e.g., revoked permission, provider failure, or offline cloud item) and were kept as UNAVAILABLE rather than deleted.")

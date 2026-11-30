@@ -62,17 +62,26 @@ object PinValidator {
 }
 
 /**
- * Persisted retry protection counters and lockout timestamps (B5.4).
+ * Persisted retry protection counters and monotonic elapsed-realtime lockout deadlines (B5.4).
+ *
+ * Uses monotonic `elapsedRealtime` combined with persisted device boot count so changing the
+ * system wall clock cannot shorten or bypass lockouts, and device reboots re-anchor any active
+ * remaining lockout cleanly on the new boot's monotonic clock.
  */
 data class PinRetryState(
     val failedAttempts: Int = 0,
     val consecutiveLockouts: Int = 0,
-    val blockedUntilEpochMillis: Long = 0L,
-    val lastAttemptEpochMillis: Long = 0L
-)
+    val blockedUntilElapsedRealtimeMillis: Long = 0L,
+    val lastAttemptElapsedRealtimeMillis: Long = 0L,
+    val blockBootCount: Int = NO_BOOT_COUNT
+) {
+    companion object {
+        const val NO_BOOT_COUNT = -1
+    }
+}
 
 /**
- * Current cooldown / lockout status evaluated at a given timestamp.
+ * Current cooldown / lockout status evaluated at a given monotonic timestamp.
  */
 data class PinBlockStatus(
     val isBlocked: Boolean,
@@ -107,8 +116,51 @@ class PinRetryPolicy(
         require(maxLockoutMillis >= baseLockoutMillis) { "maxLockoutMillis must be >= baseLockoutMillis" }
     }
 
-    fun evaluateBlockStatus(state: PinRetryState, nowEpochMillis: Long): PinBlockStatus {
-        val rawRemaining = state.blockedUntilEpochMillis - nowEpochMillis
+    /**
+     * Re-anchors an active block onto the current boot's monotonic clock if a device reboot
+     * occurred (detected via [currentBootCount] change or [nowElapsedMillis] resetting below
+     * [PinRetryState.lastAttemptElapsedRealtimeMillis]).
+     */
+    fun reconcileForReboot(
+        state: PinRetryState,
+        nowElapsedMillis: Long,
+        currentBootCount: Int = PinRetryState.NO_BOOT_COUNT
+    ): PinRetryState {
+        if (state.blockedUntilElapsedRealtimeMillis <= 0L) {
+            return state
+        }
+        val bootChanged = currentBootCount >= 0 &&
+            state.blockBootCount >= 0 &&
+            currentBootCount != state.blockBootCount
+        val elapsedReset = nowElapsedMillis < state.lastAttemptElapsedRealtimeMillis
+        if (!bootChanged && !elapsedReset) {
+            return state
+        }
+        val remainingBeforeReboot =
+            (state.blockedUntilElapsedRealtimeMillis - state.lastAttemptElapsedRealtimeMillis)
+                .coerceIn(0L, maxLockoutMillis)
+        return if (remainingBeforeReboot <= 0L) {
+            state.copy(
+                blockedUntilElapsedRealtimeMillis = 0L,
+                lastAttemptElapsedRealtimeMillis = nowElapsedMillis,
+                blockBootCount = currentBootCount
+            )
+        } else {
+            state.copy(
+                blockedUntilElapsedRealtimeMillis = nowElapsedMillis + remainingBeforeReboot,
+                lastAttemptElapsedRealtimeMillis = nowElapsedMillis,
+                blockBootCount = currentBootCount
+            )
+        }
+    }
+
+    fun evaluateBlockStatus(
+        state: PinRetryState,
+        nowElapsedMillis: Long,
+        currentBootCount: Int = PinRetryState.NO_BOOT_COUNT
+    ): PinBlockStatus {
+        val effective = reconcileForReboot(state, nowElapsedMillis, currentBootCount)
+        val rawRemaining = effective.blockedUntilElapsedRealtimeMillis - nowElapsedMillis
         val boundedRemaining = if (rawRemaining > 0L) {
             rawRemaining.coerceAtMost(maxLockoutMillis)
         } else {
@@ -116,18 +168,22 @@ class PinRetryPolicy(
         }
         val isBlocked = boundedRemaining > 0L
         val isLockout = isBlocked &&
-            (state.consecutiveLockouts > 0 || state.failedAttempts >= maxAttemptsBeforeLockout)
-        val remainingAttempts = (maxAttemptsBeforeLockout - state.failedAttempts).coerceAtLeast(0)
+            (effective.consecutiveLockouts > 0 || effective.failedAttempts >= maxAttemptsBeforeLockout)
+        val remainingAttempts = (maxAttemptsBeforeLockout - effective.failedAttempts).coerceAtLeast(0)
         return PinBlockStatus(
             isBlocked = isBlocked,
             remainingMillis = boundedRemaining,
             isLockout = isLockout,
-            failedAttempts = state.failedAttempts,
+            failedAttempts = effective.failedAttempts,
             attemptsRemainingBeforeLockout = remainingAttempts
         )
     }
 
-    fun recordFailure(current: PinRetryState, nowEpochMillis: Long): PinFailureDecision {
+    fun recordFailure(
+        current: PinRetryState,
+        nowElapsedMillis: Long,
+        currentBootCount: Int = PinRetryState.NO_BOOT_COUNT
+    ): PinFailureDecision {
         val nextAttempts = current.failedAttempts + 1
         return if (nextAttempts >= maxAttemptsBeforeLockout) {
             val nextLockouts = current.consecutiveLockouts + 1
@@ -136,8 +192,9 @@ class PinRetryPolicy(
             val nextState = PinRetryState(
                 failedAttempts = nextAttempts,
                 consecutiveLockouts = nextLockouts,
-                blockedUntilEpochMillis = nowEpochMillis + lockoutDuration,
-                lastAttemptEpochMillis = nowEpochMillis
+                blockedUntilElapsedRealtimeMillis = nowElapsedMillis + lockoutDuration,
+                lastAttemptElapsedRealtimeMillis = nowElapsedMillis,
+                blockBootCount = currentBootCount
             )
             PinFailureDecision(
                 nextState = nextState,
@@ -147,12 +204,13 @@ class PinRetryPolicy(
             )
         } else {
             val delayMillis = retryDelaysByAttemptMillis[nextAttempts] ?: 0L
-            val blockedUntil = if (delayMillis > 0L) nowEpochMillis + delayMillis else 0L
+            val blockedUntil = if (delayMillis > 0L) nowElapsedMillis + delayMillis else 0L
             val nextState = PinRetryState(
                 failedAttempts = nextAttempts,
                 consecutiveLockouts = current.consecutiveLockouts,
-                blockedUntilEpochMillis = blockedUntil,
-                lastAttemptEpochMillis = nowEpochMillis
+                blockedUntilElapsedRealtimeMillis = blockedUntil,
+                lastAttemptElapsedRealtimeMillis = nowElapsedMillis,
+                blockBootCount = currentBootCount
             )
             PinFailureDecision(
                 nextState = nextState,

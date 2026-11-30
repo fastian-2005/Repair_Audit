@@ -49,7 +49,11 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         updated.deviceObservationId?.let { require(db.devices().get(it)?.sessionId == sessionId) }
         updated.initialPermissionSnapshotId?.let { require(db.permissions().get(it)?.sessionId == sessionId) }
         updated.baselineScanId?.let {
-            val baseline = requireNotNull(db.scanRuns().get(it)) { "Baseline scan reference does not exist" }.toModel()
+            val legacySafTargetIds = current.configuration.scanTargets
+                .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+                .mapTo(mutableSetOf()) { target -> target.id }
+            val baseline = requireNotNull(db.scanRuns().get(it)) { "Baseline scan reference does not exist" }
+                .toModel(legacySafTargetIds)
             require(baseline.sessionId == sessionId && baseline.type == ScanType.BASELINE)
             require(baseline.targetIds.toSet() == current.configuration.scanTargets.map { target -> target.id }.toSet()) {
                 "Baseline scan must use the frozen session targets"
@@ -58,7 +62,11 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
                 require(baseline.isCompleteSelectedScope) { "A partial baseline cannot be silently promoted to READY/ACTIVE" }
         }
         updated.finalScanId?.let {
-            val final = requireNotNull(db.scanRuns().get(it)) { "Final scan reference does not exist" }.toModel()
+            val legacySafTargetIds = current.configuration.scanTargets
+                .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+                .mapTo(mutableSetOf()) { target -> target.id }
+            val final = requireNotNull(db.scanRuns().get(it)) { "Final scan reference does not exist" }
+                .toModel(legacySafTargetIds)
             require(final.sessionId == sessionId && final.type == ScanType.FINAL)
             require(final.targetIds.toSet() == current.configuration.scanTargets.map { target -> target.id }.toSet()) {
                 "Final scan must use the frozen session targets"
@@ -76,7 +84,11 @@ class RoomSessionRepository(private val db: AppDatabase) : SessionRepository {
         endedAtEpochMillis: Long): RepairSession = db.withTransaction {
         val session = requireNotNull(db.sessions().get(sessionId)?.toModel()) { "Unknown repair session" }
         require(session.status == SessionStatus.AWAITING_FINAL_SCAN)
-        val finalRun = requireNotNull(db.scanRuns().get(finalScanId)) { "Final scan does not exist" }.toModel()
+        val legacySafTargetIds = session.configuration.scanTargets
+            .filter { target -> target.type == ScanTargetType.SAF_FOLDER }
+            .mapTo(mutableSetOf()) { target -> target.id }
+        val finalRun = requireNotNull(db.scanRuns().get(finalScanId)) { "Final scan does not exist" }
+            .toModel(legacySafTargetIds)
         require(finalRun.sessionId == sessionId && finalRun.type == ScanType.FINAL)
         require(finalRun.targetIds.toSet() == session.configuration.scanTargets.map { it.id }.toSet())
         require(finalRun.status in setOf(ScanStatus.COMPLETED, ScanStatus.PARTIAL))

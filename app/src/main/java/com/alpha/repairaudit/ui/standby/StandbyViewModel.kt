@@ -3,6 +3,7 @@ package com.alpha.repairaudit.ui.standby
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.alpha.repairaudit.core.model.CollectorType
 import com.alpha.repairaudit.core.model.MonitoringCommandResult
 import com.alpha.repairaudit.core.model.MonitoringGap
 import com.alpha.repairaudit.core.model.MonitoringHealth
@@ -13,27 +14,31 @@ import com.alpha.repairaudit.core.model.OperatingModeState
 import com.alpha.repairaudit.core.model.RecordScope
 import com.alpha.repairaudit.core.repository.MonitoringController
 import com.alpha.repairaudit.core.repository.OperatingModeRepository
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatus
+import com.alpha.repairaudit.monitoring.scheduling.MonitoringScheduleStatusProvider
 import com.alpha.repairaudit.ui.navigation.SetupStateStore
 import com.alpha.repairaudit.ui.navigation.SetupStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
  * Coordinates Lightweight Standby settings (B3.1) and status/delays/gaps display (B3.2)
- * using Member A's [MonitoringController] and [OperatingModeRepository] contracts without
- * scheduling WorkManager directly.
+ * using [MonitoringController], [OperatingModeRepository], and live [MonitoringScheduleStatusProvider].
  */
 class StandbyViewModel(
     private val monitoringController: MonitoringController,
     private val operatingModeRepository: OperatingModeRepository,
     private val setupStateStore: SetupStateStore,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    coroutineScope: CoroutineScope? = null
+    coroutineScope: CoroutineScope? = null,
+    private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
 ) : ViewModel() {
 
     private val scope: CoroutineScope = coroutineScope ?: viewModelScope
@@ -48,17 +53,33 @@ class StandbyViewModel(
     private fun observeStandbyState() {
         scope.launch {
             try {
-                combine(
+                val scheduleFlow: Flow<MonitoringScheduleStatus?> =
+                    scheduleStatusProvider?.observeScheduleStatus() ?: flowOf(null)
+
+                val baseFlow = combine(
                     monitoringController.observeModeState(),
                     operatingModeRepository.observeStandbyEnabled(),
                     setupStateStore.observeSetupStatus(),
-                    monitoringController.observeMonitoringHealth(RecordScope.Standby),
-                    monitoringController.observeMonitoringGaps(RecordScope.Standby)
-                ) { modeState, standbyEnabled, setupStatus, healthList, gapsList ->
-                    buildUiState(
+                    scheduleFlow
+                ) { modeState, standbyEnabled, setupStatus, scheduleStatus ->
+                    StandbyBaseInput(
                         modeState = modeState,
                         standbyEnabled = standbyEnabled,
                         setupStatus = setupStatus,
+                        scheduleStatus = scheduleStatus
+                    )
+                }
+
+                combine(
+                    baseFlow,
+                    monitoringController.observeMonitoringHealth(RecordScope.Standby),
+                    monitoringController.observeMonitoringGaps(RecordScope.Standby)
+                ) { base, healthList, gapsList ->
+                    buildUiState(
+                        modeState = base.modeState,
+                        standbyEnabled = base.standbyEnabled,
+                        setupStatus = base.setupStatus,
+                        scheduleStatus = base.scheduleStatus,
                         healthList = healthList,
                         gapsList = gapsList
                     )
@@ -84,6 +105,7 @@ class StandbyViewModel(
         modeState: OperatingModeState,
         standbyEnabled: Boolean,
         setupStatus: SetupStatus,
+        scheduleStatus: MonitoringScheduleStatus?,
         healthList: List<MonitoringHealth>,
         gapsList: List<MonitoringGap>
     ): StandbyUiState {
@@ -98,11 +120,16 @@ class StandbyViewModel(
                     it.status == MonitoringStatus.MANUAL_RESUME_REQUIRED
             }
 
+        val standbyWorkScheduled = scheduleStatus?.standbyWork?.isScheduled
+        val workNotActuallyScheduled = standbyWorkScheduled == false
+
         val (displayState, pauseReason) = when {
             modeState.mode == OperatingMode.FULL_REPAIR_SESSION && standbyEnabled ->
                 StandbyDisplayState.PAUSED to StandbyPauseReason.ACTIVE_FULL_SESSION
             modeState.mode == OperatingMode.FULL_REPAIR_SESSION ->
                 StandbyDisplayState.DISABLED to StandbyPauseReason.NONE
+            modeState.mode == OperatingMode.LIGHTWEIGHT_STANDBY && workNotActuallyScheduled ->
+                StandbyDisplayState.PAUSED to StandbyPauseReason.SYSTEM_PAUSED
             modeState.mode == OperatingMode.LIGHTWEIGHT_STANDBY && systemPaused ->
                 StandbyDisplayState.PAUSED to StandbyPauseReason.SYSTEM_PAUSED
             modeState.mode == OperatingMode.LIGHTWEIGHT_STANDBY ->
@@ -110,7 +137,6 @@ class StandbyViewModel(
             setupStatus.isStandbyPausedByOwner ->
                 StandbyDisplayState.PAUSED to StandbyPauseReason.OWNER_PAUSED
             standbyEnabled ->
-                // Preference enabled while mode is INACTIVE (e.g. awaiting controller reconciliation)
                 StandbyDisplayState.PAUSED to StandbyPauseReason.SYSTEM_PAUSED
             else ->
                 StandbyDisplayState.DISABLED to StandbyPauseReason.NONE
@@ -121,6 +147,9 @@ class StandbyViewModel(
             .maxOrNull()
         val latestCheck = healthList
             .maxOfOrNull { it.checkedAtEpochMillis }
+
+        val hasVerifiedCollection = latestSuccess != null &&
+            latestPerCollector[CollectorType.USAGE]?.status == MonitoringStatus.RUNNING
 
         val now = clock()
         val currentLag = if (displayState != StandbyDisplayState.DISABLED && latestSuccess != null && now >= latestSuccess) {
@@ -206,6 +235,9 @@ class StandbyViewModel(
             standbyPreferenceEnabled = standbyEnabled,
             isOwnerPaused = setupStatus.isStandbyPausedByOwner,
             activeFullSessionId = modeState.sessionId,
+            isWorkScheduled = standbyWorkScheduled,
+            workScheduleLabel = scheduleStatus?.standbyWork?.stateLabel ?: "Not monitored",
+            hasVerifiedCollection = hasVerifiedCollection,
             latestSuccessfulCollectionAtEpochMillis = latestSuccess,
             latestHealthCheckAtEpochMillis = latestCheck,
             currentLagSinceLastSuccessMillis = currentLag,
@@ -217,7 +249,7 @@ class StandbyViewModel(
     }
 
     /**
-     * Enables Lightweight Standby through Member A's [MonitoringController].
+     * Enables Lightweight Standby through [MonitoringController].
      */
     fun enableStandby() {
         scope.launch {
@@ -232,7 +264,7 @@ class StandbyViewModel(
                         setupStateStore.setStandbyPausedByOwner(false)
                         _uiState.value = _uiState.value.copy(
                             isUpdating = false,
-                            statusMessage = "Lightweight standby enabled via operating-mode controller."
+                            statusMessage = "Lightweight standby enabled and WorkManager periodic schedule requested."
                         )
                     }
                     is MonitoringCommandResult.Rejected -> {
@@ -352,10 +384,18 @@ class StandbyViewModel(
         _uiState.value = _uiState.value.copy(statusMessage = null, errorMessage = null)
     }
 
+    private data class StandbyBaseInput(
+        val modeState: OperatingModeState,
+        val standbyEnabled: Boolean,
+        val setupStatus: SetupStatus,
+        val scheduleStatus: MonitoringScheduleStatus?
+    )
+
     class Factory(
         private val monitoringController: MonitoringController,
         private val operatingModeRepository: OperatingModeRepository,
-        private val setupStateStore: SetupStateStore
+        private val setupStateStore: SetupStateStore,
+        private val scheduleStatusProvider: MonitoringScheduleStatusProvider? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -363,7 +403,8 @@ class StandbyViewModel(
                 return StandbyViewModel(
                     monitoringController = monitoringController,
                     operatingModeRepository = operatingModeRepository,
-                    setupStateStore = setupStateStore
+                    setupStateStore = setupStateStore,
+                    scheduleStatusProvider = scheduleStatusProvider
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

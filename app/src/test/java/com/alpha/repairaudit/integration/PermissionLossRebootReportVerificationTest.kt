@@ -241,7 +241,8 @@ class PermissionLossRebootReportVerificationTest {
             },
             fileHasher = hasher,
             sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
-            ioDispatcher = Dispatchers.Unconfined
+            ioDispatcher = Dispatchers.Unconfined,
+            mediaStoreConsistencyToken = { "test-version:1-generation:1" }
         )
         val permissionChecker = PermissionStatusChecker(
             usageAccessManager = UsageAccessManager(
@@ -565,12 +566,12 @@ class PermissionLossRebootReportVerificationTest {
         assertEquals(1, targets.size)
         assertEquals("saf-audit", targets[0].id)
 
-        // Simulate device reboot → recovery
+        // Simulated BOOT recovery call only. This does NOT constitute a physical-device reboot test.
         val recoveryOutcome = harness.layer.monitoring.recover(RecoveryTrigger.BOOT)
         assertEquals(MonitoringStatus.MANUAL_RESUME_REQUIRED, recoveryOutcome.status)
         assertFalse("Recovery should produce at least one gap ID", recoveryOutcome.gapIds.isEmpty())
 
-        // Post-reboot verification:
+        // Simulated post-recovery verification:
         // a) Session transitions to INTERRUPTED (expected by DefaultMonitoringController)
         assertEquals(SessionStatus.INTERRUPTED, harness.layer.sessions.getSession(sessionId)?.status)
         // b) Operating mode is preserved as FULL_REPAIR_SESSION
@@ -764,7 +765,7 @@ class PermissionLossRebootReportVerificationTest {
         assertEquals(ScanStatus.COMPLETED, document.fileIntegrity.baselineScan?.status)
         assertEquals(ScanStatus.COMPLETED, document.fileIntegrity.comparisonScan?.status)
 
-        // Verify classifications: added, removed, modified, likely renamed files
+        // Verify classifications: uncertain hash matches are unavailable, not confirmed moves.
         assertTrue(
             "Report should list added files",
             document.fileIntegrity.addedFiles.isNotEmpty()
@@ -777,10 +778,8 @@ class PermissionLossRebootReportVerificationTest {
             "Report should list modified files",
             document.fileIntegrity.modifiedFiles.isNotEmpty()
         )
-        assertTrue(
-            "Report should list likely renamed/moved files",
-            document.fileIntegrity.likelyRenamedOrMovedFiles.isNotEmpty()
-        )
+        assertTrue(document.fileIntegrity.likelyRenamedOrMovedFiles.isEmpty())
+        assertTrue(document.fileIntegrity.unavailableFiles.isNotEmpty())
 
         // All findings should be INFERRED classification (not OBSERVED, since file changes are inferred)
         val allFileEntries = document.fileIntegrity.addedFiles +
@@ -793,6 +792,9 @@ class PermissionLossRebootReportVerificationTest {
                 EvidenceClassification.INFERRED,
                 entry.classification
             )
+        }
+        document.fileIntegrity.unavailableFiles.forEach { entry ->
+            assertEquals(EvidenceClassification.UNAVAILABLE, entry.classification)
         }
 
         // ── REPORT VERIFICATION: Monitoring Coverage ──

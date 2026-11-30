@@ -13,3 +13,7 @@ Native Android app in Kotlin using Jetpack Compose.
 - `main` branch must always build.
 - Work on feature branches (e.g., `feature/onboarding`).
 - Never commit `local.properties` or keystores.
+
+## Room schema
+- Room KSP exports the database schema to `app/schemas/`.
+- Run `gradlew.bat :app:verifyRoomSchemaExport` to generate and verify the committed version-1 schema.

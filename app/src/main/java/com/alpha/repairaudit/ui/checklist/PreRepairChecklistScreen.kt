@@ -193,7 +193,7 @@ fun PreRepairChecklistContent(
             title = "3. Standby & Repair Session Status",
             state = uiState.standbyAndSessionState,
             summary = uiState.standbyAndSessionSummary,
-            extraNote = "Reminder: Full-session file scanning does not run during Lightweight standby, and proceeding with an incomplete baseline requires explicit confirmation (marking coverage PARTIAL)."
+            extraNote = "Acknowledging permission or scope warnings does not replace an ACTIVE repair session with a complete selected-scope baseline. Full-session file scanning does not run during Lightweight standby."
         )
 
         // 4. External Baseline Receipt Reminder

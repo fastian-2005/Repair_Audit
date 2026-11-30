@@ -62,6 +62,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 
 class AuditReportAssemblerAndExporterTest {
@@ -182,6 +185,9 @@ class AuditReportAssemblerAndExporterTest {
             id = "b-ren",
             displayName = "old_name.jpg",
             documentUri = "content://docs/old_name.jpg",
+            providerItemId = "document-77",
+            relativePath = "Pictures/Old/",
+            location = "Pictures/Old/old_name.jpg",
             sha256 = "4".repeat(64)
         )
         val baseUnavail = baseKeep.copy(
@@ -225,13 +231,15 @@ class AuditReportAssemblerAndExporterTest {
             scanRunId = finalId,
             displayName = "renamed_photo.jpg",
             documentUri = "content://docs/renamed_photo.jpg",
+            relativePath = "Pictures/New/",
+            location = "Pictures/New/renamed_photo.jpg",
             scannedAtEpochMillis = endedAt - 1_000L
         )
         val finalAdded = baseKeep.copy(
             id = "f-add",
             scanRunId = finalId,
-            displayName = "installer.apk",
-            documentUri = "content://docs/installer.apk",
+            displayName = "résumé_فائل.apk",
+            documentUri = "content://docs/résumé_فائل.apk",
             mimeType = "application/vnd.android.package-archive",
             sha256 = "6".repeat(64),
             modifiedAtEpochMillis = startedAt + 50_000L,
@@ -443,10 +451,12 @@ class AuditReportAssemblerAndExporterTest {
 
         // Verify File Integrity (B9.4)
         assertTrue(doc.fileIntegrity.isFinalComparison)
-        assertEquals(listOf("installer.apk"), doc.fileIntegrity.addedFiles.map { it.displayName })
+        assertEquals(listOf("résumé_فائل.apk"), doc.fileIntegrity.addedFiles.map { it.displayName })
         assertEquals(listOf("deleted_by_tech.pdf"), doc.fileIntegrity.removedFiles.map { it.displayName })
         assertEquals(listOf("report.docx"), doc.fileIntegrity.modifiedFiles.map { it.displayName })
         assertEquals(listOf("renamed_photo.jpg"), doc.fileIntegrity.likelyRenamedOrMovedFiles.map { it.displayName })
+        assertEquals("Pictures/New/renamed_photo.jpg", doc.fileIntegrity.likelyRenamedOrMovedFiles.single().location)
+        assertEquals("Pictures/Old/old_name.jpg", doc.fileIntegrity.likelyRenamedOrMovedFiles.single().secondaryLocation)
         assertEquals(listOf("cloud_offline.zip"), doc.fileIntegrity.unavailableFiles.map { it.displayName })
         assertTrue(doc.fileIntegrity.addedFiles.all { it.classification == EvidenceClassification.INFERRED })
         assertTrue(doc.fileIntegrity.unavailableFiles.all { it.classification == EvidenceClassification.UNAVAILABLE })
@@ -494,7 +504,10 @@ class AuditReportAssemblerAndExporterTest {
         assertTrue(pdfText.contains("xref"))
         assertTrue(pdfText.contains("%%EOF"))
         assertTrue(pdfText.contains(sessionId))
-        assertTrue(pdfText.contains("installer.apk"))
+        assertTrue(pdfText.contains("PDF UNICODE REPRESENTATION"))
+        assertTrue(pdfText.contains("u00E9") || pdfText.contains("u00e9"))
+        assertTrue(pdfText.contains("u0631") || pdfText.contains("u0641"))
+        assertFalse(pdfText.contains("résumé_فائل.apk"))
         assertTrue(pdfText.contains("INFERRED"))
         assertTrue(pdfText.contains("LIMITATIONS"))
         assertEquals(LocalReportExporter.sha256Hex(pdfBytes), pdfSuccess.metadata.sha256)
@@ -502,6 +515,103 @@ class AuditReportAssemblerAndExporterTest {
         val storedExports = reportProvider.getExportMetadata(sessionId)
         assertEquals(2, storedExports.size)
         assertEquals(setOf(ReportExportFormat.JSON, ReportExportFormat.PDF), storedExports.map { it.format }.toSet())
+    }
+
+    @Test
+    fun exports_verificationDistinguishesTruncatedAlteredUnreadableAndNotPerformed() = runBlocking {
+        val sessionId = "s-export-verification"
+        val prep = RepairAuditFixtures.session(SessionStatus.PREPARING, sessionId)
+        sessions.createSession(prep)
+
+        val exporter = LocalReportExporter(
+            reportDataProvider = reportProvider,
+            sessionRepository = sessions,
+            fileInventoryRepository = inventory,
+            assembler = AuditReportAssembler(fileInventoryRepository = inventory, clock = { now }),
+            ioDispatcher = Dispatchers.Unconfined,
+            clock = { now }
+        )
+
+        val destinationOutput = ByteArrayOutputStream()
+        val alteredResult = exporter.exportToDestinationStream(
+            sessionId = sessionId,
+            format = ReportExportFormat.JSON,
+            destinationUri = "content://export/altered.json",
+            openOutputStream = { destinationOutput },
+            openInputStream = {
+                val bytes = destinationOutput.toByteArray()
+                val altered = bytes.copyOf().apply {
+                    if (isNotEmpty()) this[lastIndex] = 'X'.code.toByte()
+                }
+                ByteArrayInputStream(altered)
+            }
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.FAILED, alteredResult.metadata.verificationStatus)
+        assertEquals(null, alteredResult.metadata.verifiedAtEpochMillis)
+
+        val truncatedOutput = ByteArrayOutputStream()
+        val truncatedResult = exporter.exportToDestinationStream(
+            sessionId = sessionId,
+            format = ReportExportFormat.JSON,
+            destinationUri = "content://export/truncated.json",
+            openOutputStream = { truncatedOutput },
+            openInputStream = {
+                val bytes = truncatedOutput.toByteArray()
+                ByteArrayInputStream(bytes.copyOf((bytes.size / 2).coerceAtLeast(0)))
+            }
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.FAILED, truncatedResult.metadata.verificationStatus)
+
+        val unreadableResult = exporter.exportToDestinationStream(
+            sessionId = sessionId,
+            format = ReportExportFormat.PDF,
+            destinationUri = "content://export/unreadable.pdf",
+            openOutputStream = { ByteArrayOutputStream() },
+            openInputStream = { throw IOException("Destination cannot be reopened") }
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.UNAVAILABLE, unreadableResult.metadata.verificationStatus)
+
+        val notPerformedResult = exporter.exportToDestinationStream(
+            sessionId = sessionId,
+            format = ReportExportFormat.JSON,
+            destinationUri = "content://export/no-read.json",
+            openOutputStream = { ByteArrayOutputStream() }
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.NOT_PERFORMED, notPerformedResult.metadata.verificationStatus)
+
+        val alteredLocalExporter = LocalReportExporter(
+            reportDataProvider = reportProvider,
+            sessionRepository = sessions,
+            fileInventoryRepository = inventory,
+            assembler = AuditReportAssembler(fileInventoryRepository = inventory, clock = { now }),
+            ioDispatcher = Dispatchers.Unconfined,
+            clock = { now },
+            fileBytesReader = { file -> file.readBytes().copyOf(file.length().toInt().coerceAtLeast(0)).also { bytes ->
+                if (bytes.isNotEmpty()) bytes[bytes.lastIndex] = 'X'.code.toByte()
+            } }
+        )
+        val alteredLocal = alteredLocalExporter.exportToLocalAppStorage(
+            sessionId,
+            ReportExportFormat.JSON,
+            tempFolder.newFolder("altered-local")
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.FAILED, alteredLocal.metadata.verificationStatus)
+
+        val unreadableLocalExporter = LocalReportExporter(
+            reportDataProvider = reportProvider,
+            sessionRepository = sessions,
+            fileInventoryRepository = inventory,
+            assembler = AuditReportAssembler(fileInventoryRepository = inventory, clock = { now }),
+            ioDispatcher = Dispatchers.Unconfined,
+            clock = { now },
+            fileBytesReader = { throw IOException("Unreadable local destination") }
+        )
+        val unreadableLocal = unreadableLocalExporter.exportToLocalAppStorage(
+            sessionId,
+            ReportExportFormat.JSON,
+            tempFolder.newFolder("unreadable-local")
+        ) as LocalExportResult.Success
+        assertEquals(VerificationStatus.UNAVAILABLE, unreadableLocal.metadata.verificationStatus)
     }
 
     @Test

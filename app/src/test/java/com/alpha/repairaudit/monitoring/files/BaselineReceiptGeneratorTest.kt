@@ -19,6 +19,7 @@ import com.alpha.repairaudit.core.model.Sha256Hex
 import com.alpha.repairaudit.core.model.SourceRecordType
 import com.alpha.repairaudit.core.model.TargetScanOutcome
 import com.alpha.repairaudit.core.model.TargetScanStatus
+import com.alpha.repairaudit.core.model.TargetAccessCoverage
 import com.alpha.repairaudit.fake.FakeEvidenceRepository
 import com.alpha.repairaudit.fake.FakeFileInventoryRepository
 import com.alpha.repairaudit.fake.FakeSessionRepository
@@ -37,6 +38,145 @@ import org.junit.Test
  * SHA-256 digest stability, and integration with Member A's [FakeEvidenceRepository].
  */
 class BaselineReceiptGeneratorTest {
+
+    @Test
+    fun partialMediaStoreAccess_isNeverMarkedCompleteSelectedScope() {
+        val run = ScanRun(
+            id = "baseline-partial-media",
+            sessionId = "session-partial-media",
+            type = ScanType.BASELINE,
+            status = ScanStatus.COMPLETED,
+            requestedAtEpochMillis = 100,
+            startedAtEpochMillis = 101,
+            endedAtEpochMillis = 200,
+            targetIds = listOf("target-images"),
+            targetOutcomes = listOf(
+                TargetScanOutcome(
+                    targetId = "target-images",
+                    status = TargetScanStatus.COMPLETE,
+                    enumeratedCount = 1,
+                    hashedCount = 1,
+                    details = "Enumeration succeeded for user-selected items only",
+                    accessCoverage = TargetAccessCoverage.PARTIAL
+                )
+            ),
+            itemCount = 1,
+            hashedCount = 1
+        )
+        val item = FileScanItem(
+            id = "item-1",
+            scanRunId = run.id,
+            sessionId = run.sessionId,
+            targetId = "target-images",
+            displayName = "selected.jpg",
+            documentUri = "content://media/external/images/media/1",
+            mimeType = "image/jpeg",
+            sizeBytes = 10L,
+            createdAtEpochMillis = null,
+            modifiedAtEpochMillis = null,
+            sha256 = "a".repeat(64),
+            hashStatus = FileHashStatus.SUCCESS,
+            accessStatus = FileAccessStatus.READABLE,
+            scannedAtEpochMillis = 150L,
+            classification = EvidenceClassification.OBSERVED,
+            relativePath = "DCIM/",
+            location = "DCIM/selected.jpg"
+        )
+
+        val coverage = BaselineReceiptGenerator.resolveCoverage(run, listOf(item))
+        assertEquals(ReportCoverage.PARTIAL, coverage)
+    }
+
+    @Test
+    fun legacyUnknownCoverage_isNeverMarkedCompleteSelectedScope() {
+        val run = ScanRun(
+            id = "baseline-legacy-unknown",
+            sessionId = "session-legacy-unknown",
+            type = ScanType.BASELINE,
+            status = ScanStatus.COMPLETED,
+            requestedAtEpochMillis = 100,
+            startedAtEpochMillis = 101,
+            endedAtEpochMillis = 200,
+            targetIds = listOf("target-images"),
+            targetOutcomes = listOf(
+                TargetScanOutcome(
+                    "target-images", TargetScanStatus.COMPLETE, 1, 1,
+                    accessCoverage = TargetAccessCoverage.UNKNOWN
+                )
+            ),
+            itemCount = 1,
+            hashedCount = 1
+        )
+        val item = FileScanItem(
+            id = "legacy-item", scanRunId = run.id, sessionId = run.sessionId,
+            targetId = "target-images", displayName = "old.jpg",
+            documentUri = "content://media/external/images/media/1", mimeType = "image/jpeg",
+            sizeBytes = 10L, createdAtEpochMillis = null, modifiedAtEpochMillis = null,
+            sha256 = "a".repeat(64), hashStatus = FileHashStatus.SUCCESS,
+            accessStatus = FileAccessStatus.READABLE, scannedAtEpochMillis = 150L,
+            classification = EvidenceClassification.OBSERVED
+        )
+        assertEquals(ReportCoverage.PARTIAL, BaselineReceiptGenerator.resolveCoverage(run, listOf(item)))
+    }
+
+    @Test
+    fun receiptAggregateCountsDeduplicateStrongProviderIdentityButRetainDistinctSameHashFiles() {
+        val parent = ScanTarget(
+            "saf-parent", ScanTargetType.SAF_FOLDER, "Parent",
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments"
+        )
+        val child = ScanTarget(
+            "saf-child", ScanTargetType.SAF_FOLDER, "Child",
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FWork"
+        )
+        val digest = "d".repeat(64)
+        val run = ScanRun(
+            id = "baseline-overlap",
+            sessionId = "session-overlap",
+            type = ScanType.BASELINE,
+            status = ScanStatus.COMPLETED,
+            requestedAtEpochMillis = 100L,
+            startedAtEpochMillis = 110L,
+            endedAtEpochMillis = 200L,
+            targetIds = listOf(parent.id, child.id),
+            targetOutcomes = listOf(
+                TargetScanOutcome(parent.id, TargetScanStatus.COMPLETE, 1, 1, accessCoverage = TargetAccessCoverage.COMPLETE),
+                TargetScanOutcome(child.id, TargetScanStatus.COMPLETE, 2, 2, accessCoverage = TargetAccessCoverage.COMPLETE)
+            ),
+            itemCount = 3,
+            hashedCount = 3
+        )
+        val sharedParentRepresentation = FileScanItem(
+            id = "parent-entry", scanRunId = run.id, sessionId = run.sessionId, targetId = parent.id,
+            displayName = "same.txt", documentUri = "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FWork%2Fsame.txt",
+            mimeType = "text/plain", sizeBytes = 10L, createdAtEpochMillis = null, modifiedAtEpochMillis = null,
+            sha256 = digest, hashStatus = FileHashStatus.SUCCESS, accessStatus = FileAccessStatus.READABLE,
+            scannedAtEpochMillis = 150L, classification = EvidenceClassification.OBSERVED,
+            providerItemId = "same-provider-document"
+        )
+        val sharedChildRepresentation = sharedParentRepresentation.copy(
+            id = "child-entry",
+            targetId = child.id
+        )
+        val distinctCopy = sharedParentRepresentation.copy(
+            id = "distinct-copy",
+            targetId = child.id,
+            displayName = "copy.txt",
+            providerItemId = "different-provider-document"
+        )
+
+        val receipt = BaselineReceiptGenerator.buildReceipt(
+            sessionTargets = listOf(parent, child),
+            baselineRun = run,
+            items = listOf(sharedParentRepresentation, sharedChildRepresentation, distinctCopy),
+            generatedAtEpochMillis = 300L
+        )
+
+        assertEquals(2, receipt.totalDiscoveredCount)
+        assertEquals(2, receipt.totalHashedCount)
+        assertEquals(3, receipt.fileInventory.size)
+        assertTrue(receipt.coverageLimitations.any { it.contains("deduplicated in aggregate counts") })
+    }
 
     @Test
     fun generate_completeBaseline_buildsReceiptWithScopeInventoryCoverageAndPersistsEvidence() = runBlocking {
