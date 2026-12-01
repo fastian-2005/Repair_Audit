@@ -60,7 +60,11 @@ class AppContainer(
         appContext,
         AppDatabase::class.java,
         "repair_audit_db"
-    ).build()
+    ).addMigrations(com.alpha.repairaudit.data.local.PACKAGE_MIGRATION_1_2).build()
+
+    val packageChanges = com.alpha.repairaudit.data.local.repository.RoomPackageChangeRepository(database)
+    val packageMonitor = com.alpha.repairaudit.monitoring.packages.PackageMonitor(
+        com.alpha.repairaudit.monitoring.packages.AndroidPackageInventorySource(appContext), packageChanges, clock)
 
     val sessionDao = database.sessions()
 

@@ -47,7 +47,8 @@ class SessionCompletionService(
                 usbObservations = usb.getObservations(scope),
                 findings = inventory.getFindings(sessionId),
                 gaps = evidence.getMonitoringGaps(scope),
-                health = evidence.getMonitoringHealth(scope))
+                health = evidence.getMonitoringHealth(scope),
+                packageEvidence = evidence.getEvidence(scope).filter { it.type == EvidenceType.PACKAGE_CHANGE })
             ReportSummaryBuilder.build(inputs, clock()).also { reports.saveReportSummary(it) }
         }
         val endedAt = maxOf(clock(), session.finalScanRequestedAtEpochMillis ?: 0L)

@@ -16,6 +16,17 @@ class RepairAuditApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+            addAction(android.content.Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(this,
+            com.alpha.repairaudit.monitoring.packages.PackageChangeReceiver(), filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        com.alpha.repairaudit.monitoring.background.MonitoringServices.get(this).startUsbMonitoring(appScope)
         appScope.launch {
             runCatching {
                 container.appRecoveryManager.onApplicationStarted()

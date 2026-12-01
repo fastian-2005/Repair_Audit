@@ -176,7 +176,9 @@ class AuditReportAssembler(
             monitoringCoverage = monitoringCoverage,
             limitations = limitations,
             evidenceSummary = evidenceSummary,
-            exports = reportData.exports.sortedByDescending { it.exportedAtEpochMillis }
+            exports = reportData.exports.sortedByDescending { it.exportedAtEpochMillis },
+            packageChanges = reportData.packageChanges,
+            packageSnapshots = reportData.packageSnapshots
         )
     }
 
@@ -779,7 +781,10 @@ class AuditReportAssembler(
                     eventAtEpochMillis = obs.eventAtEpochMillis,
                     collectedAtEpochMillis = obs.collectedAtEpochMillis,
                     classification = obs.classification,
-                    details = obs.details
+                    details = obs.details,
+                    configured = obs.configured,
+                    adbEnabled = obs.adbEnabled,
+                    modeCapability = obs.modeCapability
                 )
             }
 

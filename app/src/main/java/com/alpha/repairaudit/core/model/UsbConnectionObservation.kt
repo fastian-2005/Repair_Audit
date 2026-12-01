@@ -21,14 +21,15 @@ data class UsbConnectionObservation(
     val connectionCapability: CapabilityStatus,
     val modeCapability: CapabilityStatus,
     val classification: EvidenceClassification,
-    val details: String? = null
+    val details: String? = null,
+    val adbEnabled: Boolean? = null
 ) {
     init {
         require(id.isNotBlank())
         validateRecordScope(operatingMode, belongsToRepairSession, sessionId)
         require(eventAtEpochMillis == null || eventAtEpochMillis >= 0)
         require(collectedAtEpochMillis >= 0)
-        if (configured != null || mtpEnabled != null || ptpEnabled != null) {
+        if (configured != null || mtpEnabled != null || ptpEnabled != null || adbEnabled != null) {
             require(modeSource == UsbModeSource.EXPERIMENTAL_AOSP_USB_STATE)
             require(modeCapability in setOf(CapabilityStatus.GRANTED, CapabilityStatus.LIMITED))
         }
@@ -36,7 +37,7 @@ data class UsbConnectionObservation(
             require(connectionCapability in setOf(CapabilityStatus.GRANTED, CapabilityStatus.LIMITED))
         }
         val hasObservation = connectionState != UsbConnectionState.UNKNOWN || usbPowerPresent != null ||
-            configured != null || mtpEnabled != null || ptpEnabled != null
+            configured != null || mtpEnabled != null || ptpEnabled != null || adbEnabled != null
         require(classification == if (hasObservation) EvidenceClassification.OBSERVED else EvidenceClassification.UNAVAILABLE)
     }
 }

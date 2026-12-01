@@ -21,8 +21,11 @@ import com.alpha.repairaudit.platform.capability.PlatformCapabilityProbe
 import com.alpha.repairaudit.platform.device.AndroidDeviceInfoSource
 import com.alpha.repairaudit.platform.device.SessionBaselineCapturer
 import java.util.UUID
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-class MonitoringServices private constructor(appContext: Context) {
+class MonitoringServices private constructor(private val appContext: Context) {
     private val clock: () -> Long = { System.currentTimeMillis() }
     private val newId: () -> String = { UUID.randomUUID().toString() }
     private val database = (appContext as RepairAuditApplication).container.database
@@ -58,6 +61,38 @@ class MonitoringServices private constructor(appContext: Context) {
     private val usbCollector = UsbPowerCollector(
         usb, evidence, UsbPowerCollector.androidSample(appContext), clock, newId)
 
+    /** One experimental receiver, sharing the existing USB collector and repositories. */
+    fun startUsbMonitoring(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch {
+            val currentScope = java.util.concurrent.atomic.AtomicReference<com.alpha.repairaudit.core.model.RecordScope?>(null)
+            val receiver = com.alpha.repairaudit.monitoring.usb.UsbStateReceiver(
+                { currentScope.get() }, clock, newId, { observation ->
+                    scope.launch {
+                        val id = observation.sessionId
+                        if (id == null || sessions.getSession(id)?.status in setOf(
+                                com.alpha.repairaudit.core.model.SessionStatus.ACTIVE,
+                                com.alpha.repairaudit.core.model.SessionStatus.INTERRUPTED)) {
+                            usbCollector.record(observation)
+                        }
+                    }
+                })
+            try {
+                operatingMode.observeModeState().map { state ->
+                    when (state.mode) {
+                        com.alpha.repairaudit.core.model.OperatingMode.INACTIVE -> null
+                        com.alpha.repairaudit.core.model.OperatingMode.LIGHTWEIGHT_STANDBY -> com.alpha.repairaudit.core.model.RecordScope.Standby
+                        com.alpha.repairaudit.core.model.OperatingMode.FULL_REPAIR_SESSION ->
+                            state.sessionId?.let { com.alpha.repairaudit.core.model.RecordScope.Session(it) }
+                    }
+                }.distinctUntilChanged().collect { selected ->
+                    receiver.unregister(appContext)
+                    currentScope.set(selected)
+                    if (selected != null) receiver.register(appContext)
+                }
+            } finally { receiver.unregister(appContext) }
+        }
+    }
+
     val standbyRunner = StandbyCollectionRunner(
         operatingMode, standbySettings, collector, standbyRuns, evidence, cleaner, AndroidRunResourceProbe(), clock, newId, usbCollector::collect)
 
@@ -73,7 +108,7 @@ class MonitoringServices private constructor(appContext: Context) {
         operatingMode, sessions, inventory,
         delegatingScanner,
         capabilities, evidence, clock, newId, scheduler, standbySettings, standbyRuns,
-        sessionScheduler, baselineCapturer, sessionRunner)
+        sessionScheduler, baselineCapturer, sessionRunner, container.packageMonitor)
     val controller: MonitoringController by lazy { container.monitoringController }
     val sessionCompletion: SessionCompletion = SessionCompletionService(
         operatingMode, sessions, inventory, appActivity, usb, evidence, reports, defaultController, clock)

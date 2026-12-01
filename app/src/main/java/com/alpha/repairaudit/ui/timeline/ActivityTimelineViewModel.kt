@@ -78,6 +78,11 @@ sealed interface TimelineEntry {
         val classification: EvidenceClassification
     ) : TimelineEntry
 
+    data class PackageEvent(val event: com.alpha.repairaudit.core.model.PackageChangeEvent) : TimelineEntry {
+        override val id: String get() = event.id
+        override val timestampEpochMillis: Long get() = event.eventAtEpochMillis ?: event.collectedAtEpochMillis
+    }
+
     data class UsbEvent(
         override val id: String,
         override val timestampEpochMillis: Long,
@@ -88,7 +93,10 @@ sealed interface TimelineEntry {
         val mtpEnabled: Boolean?,
         val ptpEnabled: Boolean?,
         val classification: EvidenceClassification,
-        val details: String?
+        val details: String?,
+        val configured: Boolean? = null,
+        val adbEnabled: Boolean? = null,
+        val modeCapability: com.alpha.repairaudit.core.model.CapabilityStatus = com.alpha.repairaudit.core.model.CapabilityStatus.UNAVAILABLE
     ) : TimelineEntry
 
     data class GapEvent(
@@ -146,7 +154,8 @@ class ActivityTimelineViewModel(
     private val operatingModeRepository: OperatingModeRepository,
     private val usbObservationRepository: UsbObservationRepository? = null,
     private val monitoringController: MonitoringController? = null,
-    coroutineScope: CoroutineScope? = null
+    coroutineScope: CoroutineScope? = null,
+    private val packageChangeRepository: com.alpha.repairaudit.core.repository.PackageChangeRepository? = null
 ) : ViewModel() {
 
     private val scope: CoroutineScope = coroutineScope ?: viewModelScope
@@ -262,7 +271,8 @@ class ActivityTimelineViewModel(
                         standbyGapsFlow,
                         selectedFilter,
                         newestFirst,
-                        showPreSessionStandbyContext
+                        showPreSessionStandbyContext,
+                        (input.recordScope as? RecordScope.Session)?.let { packageChangeRepository?.observeEvents(it.sessionId) } ?: flowOf(emptyList<com.alpha.repairaudit.core.model.PackageChangeEvent>())
                     ) { values ->
                         @Suppress("UNCHECKED_CAST")
                         TimelinePayload(
@@ -275,7 +285,8 @@ class ActivityTimelineViewModel(
                             standbyGaps = values[5] as List<MonitoringGap>,
                             filter = values[6] as TimelineFilter,
                             newestFirst = values[7] as Boolean,
-                            showPreSessionStandbyContext = values[8] as Boolean
+                            showPreSessionStandbyContext = values[8] as Boolean,
+                            packageEvents = values[9] as List<com.alpha.repairaudit.core.model.PackageChangeEvent>
                         )
                     }
                 }.collect { payload ->
@@ -292,7 +303,7 @@ class ActivityTimelineViewModel(
                     val mappedUsbEvents = payload.usbEvents.map(::mapUsbEvent)
                     val mappedGaps = payload.gaps.map(::mapGapEvent)
 
-                    val combined = (mappedAppEvents + mappedUsbEvents + mappedGaps).let { items ->
+                    val combined = (mappedAppEvents + mappedUsbEvents + mappedGaps + payload.packageEvents.map { TimelineEntry.PackageEvent(it) }).let { items ->
                         if (payload.newestFirst) {
                             items.sortedByDescending { it.timestampEpochMillis }
                         } else {
@@ -416,7 +427,10 @@ class ActivityTimelineViewModel(
             mtpEnabled = observation.mtpEnabled,
             ptpEnabled = observation.ptpEnabled,
             classification = observation.classification,
-            details = observation.details
+            details = observation.details,
+            configured = observation.configured,
+            adbEnabled = observation.adbEnabled,
+            modeCapability = observation.modeCapability
         )
     }
 
@@ -495,7 +509,8 @@ class ActivityTimelineViewModel(
         val standbyGaps: List<MonitoringGap>,
         val filter: TimelineFilter,
         val newestFirst: Boolean,
-        val showPreSessionStandbyContext: Boolean
+        val showPreSessionStandbyContext: Boolean,
+        val packageEvents: List<com.alpha.repairaudit.core.model.PackageChangeEvent>
     )
 
     class Factory(
@@ -503,7 +518,8 @@ class ActivityTimelineViewModel(
         private val sessionRepository: SessionRepository,
         private val operatingModeRepository: OperatingModeRepository,
         private val usbObservationRepository: UsbObservationRepository? = null,
-        private val monitoringController: MonitoringController? = null
+        private val monitoringController: MonitoringController? = null,
+        private val packageChangeRepository: com.alpha.repairaudit.core.repository.PackageChangeRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -513,7 +529,8 @@ class ActivityTimelineViewModel(
                     sessionRepository = sessionRepository,
                     operatingModeRepository = operatingModeRepository,
                     usbObservationRepository = usbObservationRepository,
-                    monitoringController = monitoringController
+                    monitoringController = monitoringController,
+                    packageChangeRepository = packageChangeRepository
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

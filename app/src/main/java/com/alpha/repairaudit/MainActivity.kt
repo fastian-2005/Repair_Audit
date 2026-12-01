@@ -215,7 +215,8 @@ class MainActivity : ComponentActivity() {
                 sessionRepository = sessionRepository,
                 operatingModeRepository = operatingModeRepository,
                 usbObservationRepository = usbObservationRepository,
-                monitoringController = monitoringController
+                monitoringController = monitoringController,
+                packageChangeRepository = container.packageChanges
             )
         )[ActivityTimelineViewModel::class.java]
 

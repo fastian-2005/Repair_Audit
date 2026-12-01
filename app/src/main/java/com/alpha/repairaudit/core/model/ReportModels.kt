@@ -64,5 +64,7 @@ data class ReportData(
     val usbObservations: List<UsbConnectionObservation>,
     val evidence: List<EvidenceRecord>,
     val summary: ReportSummary?,
-    val exports: List<ReportExportMetadata> = emptyList()
+    val exports: List<ReportExportMetadata> = emptyList(),
+    val packageChanges: List<PackageChangeEvent> = emptyList(),
+    val packageSnapshots: List<PackageInventorySnapshot> = emptyList()
 )

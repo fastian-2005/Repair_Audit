@@ -76,7 +76,10 @@ class IntegrityService(
             scans = inventory.getScans(sessionId),
             permissionSnapshots = sessions.getPermissionSnapshots(sessionId),
             device = session.deviceObservationId?.let { sessions.getDeviceObservation(it) })
-        val journal = EvidenceJournalBuilder.build(inputs)
+        val journal = (EvidenceJournalBuilder.build(inputs) +
+            evidence.getEvidence(scope).filter { it.type == EvidenceType.PACKAGE_CHANGE })
+            .sortedWith(compareBy<EvidenceRecord> { it.eventAtEpochMillis ?: it.collectedAtEpochMillis }
+                .thenBy { it.collectedAtEpochMillis }.thenBy { it.id })
         try {
             evidence.saveEvidence(journal)
         } catch (failure: IllegalArgumentException) {
