@@ -107,7 +107,7 @@ object EntityMappers {
     private fun usbJson(v: UsbConnectionObservation) = JSONObject().put("id", v.id).putNullable("session", v.sessionId)
         .put("mode", v.operatingMode.name).put("belongs", v.belongsToRepairSession).put("connection", v.connectionState.name)
         .putNullable("power", v.usbPowerPresent).putNullable("configured", v.configured).putNullable("mtp", v.mtpEnabled)
-        .putNullable("ptp", v.ptpEnabled).put("modeSource", v.modeSource.name).put("source", v.source.name)
+        .putNullable("adb", v.adbEnabled).putNullable("ptp", v.ptpEnabled).put("modeSource", v.modeSource.name).put("source", v.source.name)
         .putNullable("event", v.eventAtEpochMillis).put("collected", v.collectedAtEpochMillis)
         .put("connectionCapability", v.connectionCapability.name).put("modeCapability", v.modeCapability.name)
         .put("classification", v.classification.name).putNullable("details", v.details).toString()
@@ -118,7 +118,7 @@ object EntityMappers {
         if (o.has("mtp") && !o.isNull("mtp")) o.getBoolean("mtp") else null,
         if (o.has("ptp") && !o.isNull("ptp")) o.getBoolean("ptp") else null,
         o.enum("modeSource"), o.enum("source"), o.longOrNull("event"), o.getLong("collected"),
-        o.enum("connectionCapability"), o.enum("modeCapability"), o.enum("classification"), o.stringOrNull("details")) }
+        o.enum("connectionCapability"), o.enum("modeCapability"), o.enum("classification"), o.stringOrNull("details"), o.booleanOrNull("adb")) }
 
     fun EvidenceRecord.toEntity() = EvidenceRecordEntity(id, sessionId, operatingMode.name, eventAtEpochMillis,
         collectedAtEpochMillis, sourceReference.type.name, sourceReference.id, evidenceJson(this))

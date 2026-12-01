@@ -15,12 +15,14 @@ import com.alpha.repairaudit.data.local.entity.*
         SignedHeadEntity::class, BaselineReceiptEntity::class, ScanRunEntity::class,
         ScanRunTargetEntity::class, FileScanItemEntity::class, FileChangeFindingEntity::class,
         FileChangeFindingItemEntity::class, ReportSummaryEntity::class, ReportExportEntity::class,
-        CollectorCheckpointEntity::class, StandbyRunEntity::class
+        CollectorCheckpointEntity::class, StandbyRunEntity::class,
+        PackageChangeEventEntity::class, PackageInventorySnapshotEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun packages(): PackageDao
     abstract fun sessions(): SessionDao
     abstract fun sessionConfig(): SessionConfigDao
     abstract fun devices(): DeviceObservationDao

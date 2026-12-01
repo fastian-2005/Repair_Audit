@@ -28,7 +28,9 @@ class RoomReportDataProvider(private val db: AppDatabase) : ReportDataProvider {
             db.monitoringGaps().session(OperatingMode.FULL_REPAIR_SESSION.name, sessionId).map { it.toModel() },
             db.usbObservations().session(OperatingMode.FULL_REPAIR_SESSION.name, sessionId, null, null).map { it.toModel() },
             db.evidence().session(OperatingMode.FULL_REPAIR_SESSION.name, sessionId, null, null).map { it.toModel() },
-            db.reportSummaries().bySession(sessionId)?.toModel(), db.reportExports().bySession(sessionId).map { it.toModel() })
+            db.reportSummaries().bySession(sessionId)?.toModel(), db.reportExports().bySession(sessionId).map { it.toModel() },
+            RoomPackageChangeRepository(db).events(sessionId),
+            PackageSnapshotPhase.entries.mapNotNull { RoomPackageChangeRepository(db).snapshot(sessionId, it) })
     }
     /**
      * Observe every table that can contribute to getReportData(), including normalized child
@@ -46,6 +48,8 @@ class RoomReportDataProvider(private val db: AppDatabase) : ReportDataProvider {
         // the session filtering after invalidation. Child tables are included as well so writes
         // to normalized relationships also refresh the report snapshot.
         val REPORT_DATA_TABLES = arrayOf(
+            "package_change_events",
+            "package_inventory_snapshots",
             "sessions",
             "session_watched_apps",
             "session_scan_targets",

@@ -33,7 +33,8 @@ class DefaultMonitoringController(
     private val standbyRuns: StandbyRunRepository,
     private val sessionScheduler: SessionScheduler,
     private val baselineCapturer: SessionBaselineCapturer,
-    private val sessionRunner: SessionRunner
+    private val sessionRunner: SessionRunner,
+    private val packageMonitor: com.alpha.repairaudit.monitoring.packages.PackageMonitor? = null
 ) : MonitoringController {
     private val mutex = Mutex()
 
@@ -121,6 +122,7 @@ class DefaultMonitoringController(
 
 
         try {
+            packageMonitor?.capture(sessionId, PackageSnapshotPhase.BASELINE)
             baselineCapturer.capture(sessionId)
             var fresh = requireNotNull(sessions.getSession(sessionId))
 
@@ -324,6 +326,7 @@ class DefaultMonitoringController(
                     message = "A baseline is required before a final scan.")
                 return@withLock
             }
+            packageMonitor?.capture(sessionId, PackageSnapshotPhase.FINAL)
             if (session.status != SessionStatus.AWAITING_FINAL_SCAN) {
                 val requestedAt = clock()
                 val awaiting = session.copy(status = SessionStatus.AWAITING_FINAL_SCAN,

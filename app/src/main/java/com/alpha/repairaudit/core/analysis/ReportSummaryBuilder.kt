@@ -12,7 +12,8 @@ data class ReportInputs(
     val usbObservations: List<UsbConnectionObservation>,
     val findings: List<FileChangeFinding>,
     val gaps: List<MonitoringGap>,
-    val health: List<MonitoringHealth>
+    val health: List<MonitoringHealth>,
+    val packageEvidence: List<EvidenceRecord> = emptyList()
 )
 
 object ReportSummaryBuilder {
@@ -26,7 +27,8 @@ object ReportSummaryBuilder {
         val evidenceCounts = EvidenceClassification.entries.associateWith { classification ->
             inputs.appActivity.count { it.classification == classification } +
                 inputs.usbObservations.count { it.classification == classification } +
-                finalFindings.count { it.classification == classification }
+                finalFindings.count { it.classification == classification } +
+                inputs.packageEvidence.count { it.classification == classification }
         }
         fun uncoveredNames(run: ScanRun): String = session.configuration.scanTargets
             .filter { target -> run.targetOutcomes.none { it.targetId == target.id && it.status == TargetScanStatus.COMPLETE && it.accessCoverage == TargetAccessCoverage.COMPLETE } }
@@ -34,6 +36,8 @@ object ReportSummaryBuilder {
 
         val limitations = buildList {
             add("App activity comes from Android UsageStats events; it shows which apps were in the foreground, not what happened inside them.")
+            if (inputs.packageEvidence.isNotEmpty())
+                add("Package changes describe visible package updates and component settings; inventory comparisons have unknown event times.")
             add("File changes are inferred from differences between scans; they do not show who acted or when.")
             val baselineNames = uncoveredNames(baseline)
             if (baselineNames.isNotEmpty()) add("Baseline did not fully cover: $baselineNames.")

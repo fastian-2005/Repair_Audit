@@ -101,6 +101,7 @@ class RoomEvidenceRepository(private val db: AppDatabase) : EvidenceRepository {
 
     private suspend fun validateReference(ref: RecordReference, expectedSessionId: String?) {
         val actualSessionId: String? = when (ref.type) {
+            SourceRecordType.PACKAGE_CHANGE -> db.packages().event(ref.id)?.sessionId
             SourceRecordType.APP_ACTIVITY -> db.appActivity().get(ref.id)?.sessionIdOrNull()
             SourceRecordType.FILE_ITEM -> db.fileItems().get(ref.id)?.sessionId
             SourceRecordType.SCAN_RUN -> db.scanRuns().get(ref.id)?.sessionId
@@ -114,6 +115,7 @@ class RoomEvidenceRepository(private val db: AppDatabase) : EvidenceRepository {
             SourceRecordType.PRIVILEGED_MTP_TRANSFER -> null
         }
         val exists = when (ref.type) {
+            SourceRecordType.PACKAGE_CHANGE -> db.packages().event(ref.id) != null
             SourceRecordType.APP_ACTIVITY -> db.appActivity().get(ref.id) != null
             SourceRecordType.FILE_ITEM -> db.fileItems().get(ref.id) != null
             SourceRecordType.SCAN_RUN -> db.scanRuns().get(ref.id) != null

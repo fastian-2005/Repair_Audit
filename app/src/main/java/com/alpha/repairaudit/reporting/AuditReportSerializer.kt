@@ -18,6 +18,12 @@ import java.util.Locale
  */
 object AuditReportSerializer {
 
+    const val PACKAGE_LIMITATIONS = "Package inventory covers visible apps in the current profile only; it is not a guarantee of all installed apps. Inferred inventory differences have unknown event times and cannot reconstruct transient install/uninstall activity. Updates and component configuration changes do not prove APK tampering or internal app data changes."
+    private fun packageMap(p: com.alpha.repairaudit.core.model.InstalledPackage): Map<String, Any?> = linkedMapOf(
+        "packageName" to p.packageName, "appLabel" to p.appLabel, "versionName" to p.versionName,
+        "versionCode" to p.versionCode, "metadataStatus" to p.metadataStatus.name,
+        "firstInstallAtEpochMillis" to p.firstInstallAtEpochMillis, "lastUpdateAtEpochMillis" to p.lastUpdateAtEpochMillis,
+        "enabledState" to p.enabledState, "componentStates" to p.componentStates)
     const val EXPORT_POLICY_LOCAL_ONLY = "LOCAL_ONLY_NO_EXTERNAL_UPLOAD"
 
     fun toJson(
@@ -66,6 +72,18 @@ object AuditReportSerializer {
                 "evidenceRecordCount" to document.evidenceSummary.evidenceRecordCount,
                 "inferredDisclaimer" to
                     "INFERRED findings are derived from scan comparisons or heuristics and are NOT confirmed events."
+            ),
+            "packageMonitoring" to linkedMapOf<String, Any?>(
+                "limitations" to PACKAGE_LIMITATIONS,
+                "inventoryStatus" to if (document.packageSnapshots.isEmpty()) "UNAVAILABLE" else if (document.packageSnapshots.size < 2) "PARTIAL" else "CAPTURED_VISIBLE_SCOPE",
+                "snapshots" to document.packageSnapshots.map { snap -> linkedMapOf<String, Any?>(
+                    "phase" to snap.phase.name, "capturedAtEpochMillis" to snap.capturedAtEpochMillis,
+                    "visibility" to snap.inventory.visibility.name, "packages" to snap.inventory.packages.map(::packageMap)) },
+                "events" to document.packageChanges.map { e -> linkedMapOf<String, Any?>(
+                    "id" to e.id, "sessionId" to e.sessionId, "packageName" to e.packageName, "eventType" to e.type.name,
+                    "eventAtEpochMillis" to e.eventAtEpochMillis, "eventTimeStatus" to if (e.eventAtEpochMillis == null) "UNKNOWN" else "RECEIVED_AT",
+                    "collectedAtEpochMillis" to e.collectedAtEpochMillis, "classification" to e.classification.name,
+                    "before" to e.before?.let(::packageMap), "after" to e.after?.let(::packageMap)) }
             ),
             "appActivity" to linkedMapOf<String, Any?>(
                 "totalEvents" to document.appActivity.totalEvents,
@@ -180,6 +198,10 @@ object AuditReportSerializer {
                         "id" to u.id,
                         "connectionState" to u.connectionState.name,
                         "usbPowerPresent" to u.usbPowerPresent,
+                        "configured" to u.configured,
+                        "adbEnabled" to u.adbEnabled,
+                        "modeCapability" to u.modeCapability.name,
+                        "modeInterpretation" to "Experimental detected modes only; not proof that files were copied.",
                         "mtpEnabled" to u.mtpEnabled,
                         "ptpEnabled" to u.ptpEnabled,
                         "modeSource" to u.modeSource.name,
@@ -238,6 +260,14 @@ object AuditReportSerializer {
                 appendLine("  - [${ev.classification.name}] ${ev.appLabel} (${ev.packageName}) | ${ev.eventTypeLabel} @ ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)} (${ev.eventAtEpochMillis})")
             }
             appendLine()
+            appendLine("PACKAGE CHANGES")
+            appendLine(PACKAGE_LIMITATIONS)
+            document.packageSnapshots.forEach { appendLine("  Inventory ${it.phase}: ${it.inventory.visibility} at ${it.capturedAtEpochMillis}; ${it.inventory.packages.size} visible packages") }
+            if (document.packageSnapshots.isEmpty()) appendLine("  Inventory status: UNAVAILABLE (no snapshots)")
+            document.packageChanges.forEach { e ->
+                val app = e.after ?: e.before
+                appendLine("  [${e.classification}] ${e.type} | ${app?.appLabel ?: "label unavailable"} (${e.packageName}) | version ${e.before?.versionName ?: "unknown"}/${e.before?.versionCode ?: "unknown"} -> ${e.after?.versionName ?: "unknown"}/${e.after?.versionCode ?: "unknown"} | event time ${e.eventAtEpochMillis ?: "UNKNOWN"} | collected ${e.collectedAtEpochMillis}")
+            }
             appendLine("FILE INTEGRITY (${fi.comparisonStatusLabel})")
             fi.baselineScan?.let { appendLine("  Baseline Scan: ${it.scanId} [${it.status.name}, completeScope=${it.isCompleteSelectedScope}, items=${it.itemCount}, hashed=${it.hashedCount}]") }
             fi.comparisonScan?.let { appendLine("  Comparison Scan: ${it.scanId} (${it.type.name}) [${it.status.name}, completeScope=${it.isCompleteSelectedScope}, items=${it.itemCount}, hashed=${it.hashedCount}]") }
@@ -250,6 +280,11 @@ object AuditReportSerializer {
             appendFileCategory("Unavailable / Unreadable Files (Unavailable)", fi.unavailableFiles)
             appendLine()
             appendLine("MONITORING COVERAGE")
+            appendLine("USB_STATE is experimental and may be unavailable on this Android/OEM build. MTP/PTP modes are not proof that files were copied.")
+            mc.usbObservations.forEach { u ->
+                appendLine("  USB [${u.classification}] ${u.connectionState} | source=${u.modeSource} | configured=${u.configured ?: "UNKNOWN"} | MTP mode=${u.mtpEnabled ?: "UNKNOWN"} | PTP mode=${u.ptpEnabled ?: "UNKNOWN"} | ADB=${u.adbEnabled ?: "UNKNOWN"} | mode capability=${u.modeCapability} | event time=${u.eventAtEpochMillis ?: "UNKNOWN"} | collected=${u.collectedAtEpochMillis}")
+                u.details?.let { appendLine("    $it") }
+            }
             mc.collectors.forEach { c ->
                 appendLine("  - Collector ${c.collector.displayName()}: worked=${c.worked} status=${c.status?.name ?: "NO_SIGNAL"}")
             }

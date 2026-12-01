@@ -38,7 +38,9 @@ data class AuditReportDocument(
     val monitoringCoverage: MonitoringCoverageReportSection,
     val limitations: LimitationsReportSection,
     val evidenceSummary: EvidenceClassificationSummarySection,
-    val exports: List<ReportExportMetadata> = emptyList()
+    val exports: List<ReportExportMetadata> = emptyList(),
+    val packageChanges: List<com.alpha.repairaudit.core.model.PackageChangeEvent> = emptyList(),
+    val packageSnapshots: List<com.alpha.repairaudit.core.model.PackageInventorySnapshot> = emptyList()
 )
 
 data class ReportOverviewSection(
@@ -217,7 +219,10 @@ data class ReportUsbObservationItem(
     val eventAtEpochMillis: Long?,
     val collectedAtEpochMillis: Long,
     val classification: EvidenceClassification,
-    val details: String?
+    val details: String?,
+    val configured: Boolean? = null,
+    val adbEnabled: Boolean? = null,
+    val modeCapability: com.alpha.repairaudit.core.model.CapabilityStatus = com.alpha.repairaudit.core.model.CapabilityStatus.UNAVAILABLE
 )
 
 data class MonitoringCoverageReportSection(

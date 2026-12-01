@@ -25,6 +25,7 @@ data class EvidenceRecord(
         require(collectedAtEpochMillis >= 0)
         validateRecordScope(operatingMode, belongsToRepairSession, sessionId)
         val expectedSourceType = when (type) {
+            EvidenceType.PACKAGE_CHANGE -> SourceRecordType.PACKAGE_CHANGE
             EvidenceType.APP_ACTIVITY -> SourceRecordType.APP_ACTIVITY
             EvidenceType.FILE_SCAN -> sourceReference.type.takeIf {
                 it == SourceRecordType.FILE_ITEM || it == SourceRecordType.SCAN_RUN

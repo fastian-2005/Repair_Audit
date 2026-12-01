@@ -256,6 +256,15 @@ fun ActivityTimelineContent(
                     key = { "${it::class.java.simpleName}-${it.id}" }
                 ) { entry ->
                     when (entry) {
+                        is TimelineEntry.PackageEvent -> Card {
+                            Column(Modifier.padding(16.dp)) {
+                                val e = entry.event
+                                Text("${e.type}: ${(e.after ?: e.before)?.appLabel ?: e.packageName}")
+                                Text(e.packageName)
+                                Text("Version: ${e.before?.versionName ?: "unknown"}/${e.before?.versionCode ?: "unknown"} -> ${e.after?.versionName ?: "unknown"}/${e.after?.versionCode ?: "unknown"}")
+                                Text("${e.classification} | ${if (e.eventAtEpochMillis == null) "Event time unknown; comparison at" else "Broadcast received at"} ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)}")
+                            }
+                        }
                         is TimelineEntry.AppEvent -> AppActivityCard(entry = entry)
                         is TimelineEntry.UsbEvent -> UsbObservationCard(entry = entry)
                         is TimelineEntry.GapEvent -> TimelineGapCard(entry = entry)
@@ -366,6 +375,8 @@ private fun UsbObservationCard(entry: TimelineEntry.UsbEvent) {
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium
             )
+            Text("Experimental modes: ${entry.modeCapability}. MTP/PTP are detected modes, not proof that files were copied.")
+            Text("Configured: ${entry.configured ?: "Unknown"} | ADB: ${entry.adbEnabled ?: "Unknown"} | MTP: ${entry.mtpEnabled ?: "Unknown"} | PTP: ${entry.ptpEnabled ?: "Unknown"}")
             val flags = listOfNotNull(
                 entry.usbPowerPresent?.let { "Power: ${if (it) "Present" else "Absent"}" },
                 entry.mtpEnabled?.let { "Experimental MTP flag: ${if (it) "True" else "False"}" },
@@ -477,6 +488,7 @@ private fun PreSessionStandbyContextCard(
             if (expanded && standbyEntries.isNotEmpty()) {
                 standbyEntries.take(10).forEach { entry ->
                     val label = when (entry) {
+                        is TimelineEntry.PackageEvent -> entry.event.type.name
                         is TimelineEntry.AppEvent -> "${entry.appLabel} — ${entry.eventTypeLabel}"
                         is TimelineEntry.UsbEvent -> entry.title
                         is TimelineEntry.GapEvent -> "Standby Gap: ${entry.reason.displayName()}"

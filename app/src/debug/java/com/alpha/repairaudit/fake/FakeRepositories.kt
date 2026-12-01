@@ -394,6 +394,7 @@ class FakeEvidenceRepository(private val store: FakeStore) : EvidenceRepository 
             SourceRecordType.PERMISSION_SNAPSHOT -> s.permissions[ref.id]?.sessionId
             SourceRecordType.DEVICE_OBSERVATION -> s.devices[ref.id]?.sessionId
             SourceRecordType.SESSION -> s.sessions[ref.id]?.id
+            SourceRecordType.PACKAGE_CHANGE -> null // Package monitoring uses Room in this milestone.
             SourceRecordType.PRIVILEGED_MTP_TRANSFER -> null // no V3 privileged records in this milestone
         }
         val exists = when (ref.type) {
@@ -407,6 +408,7 @@ class FakeEvidenceRepository(private val store: FakeStore) : EvidenceRepository 
             SourceRecordType.PERMISSION_SNAPSHOT -> ref.id in s.permissions
             SourceRecordType.DEVICE_OBSERVATION -> ref.id in s.devices
             SourceRecordType.SESSION -> ref.id in s.sessions
+            SourceRecordType.PACKAGE_CHANGE -> false
             SourceRecordType.PRIVILEGED_MTP_TRANSFER -> false
         }
         require(exists) { "Evidence source $ref does not exist" }
