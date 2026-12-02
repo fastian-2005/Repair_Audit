@@ -160,7 +160,7 @@ fun PreRepairChecklistContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp)
@@ -244,7 +244,7 @@ fun PreRepairChecklistContent(
                         onCheckedChange = onExternalReceiptSavedChanged
                     )
                     Text(
-                        text = "I have saved or noted my starting check receipt externally.",
+                        text = "I saved a copy of my starting record somewhere safe.",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer

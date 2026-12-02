@@ -108,7 +108,7 @@ fun ActivityTimelineContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -321,12 +321,7 @@ private fun AppActivityCard(entry: TimelineEntry.AppEvent) {
                     }
                 ) {
                     Text(
-                        text = when {
-                            entry.isScreenOrKeyguardEvent -> "Screen or lock changed"
-                            entry.eventType == AppActivityType.FOREGROUND -> "App opened"
-                            entry.eventType == AppActivityType.BACKGROUND -> "App closed or left"
-                            else -> "App activity"
-                        },
+                        text = com.alpha.repairaudit.ui.components.activityName(entry.eventType),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (entry.isScreenOrKeyguardEvent) {
                             MaterialTheme.colorScheme.onSecondary
@@ -361,7 +356,7 @@ private fun TimelineGapCard(entry: TimelineEntry.GapEvent) {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Some activity was missed", style = MaterialTheme.typography.titleMedium)
-            Text("The app could not record activity during this period. Missing activity cannot be reconstructed.")
+            Text("The app could not record activity during this period. The app cannot recover activity it missed.")
             Text("Recorded: ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)}")
         }
     }

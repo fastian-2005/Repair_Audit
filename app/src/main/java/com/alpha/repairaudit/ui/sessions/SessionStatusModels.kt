@@ -108,10 +108,10 @@ internal object SessionStatusMapper {
             SessionStatus.PREPARING -> when {
                 manualResumeFlag -> SessionStatusPresentation(
                     displayStatus = SessionDisplayStatus.PREPARING_AWAITING_MANUAL_RESUME,
-                    badgeLabel = "Awaiting Manual Resume",
+                    badgeLabel = "Waiting for you",
                     badgeTone = SessionBadgeTone.WARNING,
-                    headline = "Baseline Interrupted — Owner Action Required",
-                    description = "Baseline preparation was interrupted before finishing. Confirm to retry baseline capture so the session can become active.",
+                    headline = "Starting check stopped",
+                    description = "The starting check stopped. Try again to check all selected files before recording activity.",
                     requiresManualResume = true,
                     canConfirmPartialBaseline = session.baselineScanId.isNullOrBlank(),
                     canReconcileRecovery = true,
@@ -120,10 +120,10 @@ internal object SessionStatusMapper {
                 )
                 session.baselineScanId.isNullOrBlank() && !isBaselineInFlight -> SessionStatusPresentation(
                     displayStatus = SessionDisplayStatus.PREPARING_INCOMPLETE_BASELINE,
-                    badgeLabel = "Baseline Incomplete",
+                    badgeLabel = "Starting check incomplete",
                     badgeTone = SessionBadgeTone.WARNING,
-                    headline = "Incomplete Baseline Scan",
-                    description = "The initial baseline scan did not finish across all selected targets. Explicit owner confirmation is required to retry baseline capture.",
+                    headline = "Starting check incomplete",
+                    description = "Some selected files could not be checked. Allow access and try again. Activity recording has not started.",
                     requiresManualResume = false,
                     canConfirmPartialBaseline = true,
                     canReconcileRecovery = false,
@@ -132,10 +132,10 @@ internal object SessionStatusMapper {
                 )
                 else -> SessionStatusPresentation(
                     displayStatus = SessionDisplayStatus.PREPARING_BASELINE,
-                    badgeLabel = "Preparing Baseline",
+                    badgeLabel = "Checking starting files",
                     badgeTone = SessionBadgeTone.NEUTRAL,
-                    headline = "Preparing Repair Session Baseline",
-                    description = "Capturing a complete selected-scope SHA-256 baseline. Monitoring has not started.",
+                    headline = "Checking your files before repair",
+                    description = "Checking all selected files before repair. Activity recording has not started.",
                     requiresManualResume = false,
                     canConfirmPartialBaseline = false,
                     canReconcileRecovery = false,
@@ -146,10 +146,10 @@ internal object SessionStatusMapper {
 
             SessionStatus.READY -> SessionStatusPresentation(
                 displayStatus = SessionDisplayStatus.READY,
-                badgeLabel = "Baseline Ready",
+                badgeLabel = "Starting check ready",
                 badgeTone = SessionBadgeTone.ACTIVE,
-                headline = "Baseline Captured — Ready",
-                description = "The complete baseline is saved. The session is transitioning to active full-mode monitoring.",
+                headline = "Your starting record is ready",
+                description = "All selected files were checked. Your repair check is starting.",
                 requiresManualResume = false,
                 canConfirmPartialBaseline = false,
                 canReconcileRecovery = false,
@@ -160,10 +160,10 @@ internal object SessionStatusMapper {
             SessionStatus.ACTIVE -> if (manualResumeFlag || hasSystemIssueHealth) {
                 SessionStatusPresentation(
                     displayStatus = SessionDisplayStatus.ACTIVE_ATTENTION_REQUIRED,
-                    badgeLabel = "Active (Attention)",
+                    badgeLabel = "Needs attention",
                     badgeTone = SessionBadgeTone.WARNING,
-                    headline = "Active With Collector Warning",
-                    description = "The repair session is active, but one or more collectors reported a system pause, interruption, or manual-resume notice.",
+                    headline = "Some checks need attention",
+                    description = "Your repair check is running, but some checks may be paused. Review access and anything the app could not check.",
                     requiresManualResume = manualResumeFlag,
                     canConfirmPartialBaseline = false,
                     canReconcileRecovery = false,
@@ -176,8 +176,8 @@ internal object SessionStatusMapper {
                     displayStatus = SessionDisplayStatus.ACTIVE,
                     badgeLabel = "Active",
                     badgeTone = SessionBadgeTone.ACTIVE,
-                    headline = "Repair Session Active",
-                    description = "Full-mode monitoring is active for this session's frozen targets and watched apps. Finish the session after the device returns from repair.",
+                    headline = "Repair check running",
+                    description = "Your selected files and apps are being checked. Finish this check when your phone comes back.",
                     requiresManualResume = false,
                     canConfirmPartialBaseline = false,
                     canReconcileRecovery = false,
@@ -190,10 +190,10 @@ internal object SessionStatusMapper {
             SessionStatus.INTERRUPTED -> if (manualResumeFlag) {
                 SessionStatusPresentation(
                     displayStatus = SessionDisplayStatus.AWAITING_MANUAL_RESUME,
-                    badgeLabel = "Awaiting Manual Resume",
+                    badgeLabel = "Waiting for you",
                     badgeTone = SessionBadgeTone.WARNING,
-                    headline = "Interrupted — Awaiting Manual Resume",
-                    description = "Monitoring was interrupted (for example by process restart, device reboot, or system restriction). Unrecorded intervals are never fabricated. Reconcile recovery or finish the session to run the final scan.",
+                    headline = "Waiting for you to continue",
+                    description = "Checks stopped. Some activity may have been missed. Review checks to continue, or finish to compare your files.",
                     requiresManualResume = true,
                     canConfirmPartialBaseline = false,
                     canReconcileRecovery = true,
@@ -206,8 +206,8 @@ internal object SessionStatusMapper {
                     displayStatus = SessionDisplayStatus.INTERRUPTED,
                     badgeLabel = "Interrupted",
                     badgeTone = SessionBadgeTone.WARNING,
-                    headline = "Monitoring Interrupted",
-                    description = "Monitoring was interrupted during the repair session. Recorded gaps remain preserved; reconcile recovery or finish the session to trigger the final scan.",
+                    headline = "Checks stopped",
+                    description = "Checks stopped during repair. Missed activity stays marked in your report. Review checks or finish to compare your files.",
                     requiresManualResume = true,
                     canConfirmPartialBaseline = false,
                     canReconcileRecovery = true,
@@ -219,10 +219,10 @@ internal object SessionStatusMapper {
 
             SessionStatus.AWAITING_FINAL_SCAN -> SessionStatusPresentation(
                 displayStatus = SessionDisplayStatus.AWAITING_FINAL_SCAN,
-                badgeLabel = "Awaiting Final Scan",
+                badgeLabel = "Checking final files",
                 badgeTone = SessionBadgeTone.NEUTRAL,
-                headline = "Awaiting Final Scan & Report",
-                description = "Ongoing collection has stopped. Full mode remains held until the final file scan and report generation finish.",
+                headline = "Preparing your report",
+                description = "Activity recording has stopped. Your files are being checked again for your report.",
                 requiresManualResume = false,
                 canConfirmPartialBaseline = false,
                 canReconcileRecovery = false,
@@ -234,8 +234,8 @@ internal object SessionStatusMapper {
                 displayStatus = SessionDisplayStatus.COMPLETED,
                 badgeLabel = "Completed",
                 badgeTone = SessionBadgeTone.COMPLETED,
-                headline = "Repair Session Completed",
-                description = "Final inventory scan and audit report are saved. Pre-session Lightweight Standby preferences have been reconciled.",
+                headline = "Repair check finished",
+                description = "Your report is saved. Background checks have returned to their earlier setting.",
                 requiresManualResume = false,
                 canConfirmPartialBaseline = false,
                 canReconcileRecovery = false,
@@ -247,8 +247,8 @@ internal object SessionStatusMapper {
                 displayStatus = SessionDisplayStatus.FAILED,
                 badgeLabel = "Failed",
                 badgeTone = SessionBadgeTone.ERROR,
-                headline = "Repair Session Failed",
-                description = session.failureReason ?: "The repair session failed before reaching completion.",
+                headline = "Repair check could not finish",
+                description = "The repair check could not finish. Review access and try again.",
                 requiresManualResume = false,
                 canConfirmPartialBaseline = false,
                 canReconcileRecovery = false,
@@ -270,54 +270,54 @@ internal object SessionFormatters {
     }
 
     fun CollectorType.displayName(): String = when (this) {
-        CollectorType.USAGE -> "Usage Stats Collector"
-        CollectorType.USB -> "USB Signal Collector"
-        CollectorType.FILE_SCAN -> "File Scan Collector"
-        CollectorType.SESSION_CONTROLLER -> "Monitoring Controller"
+        CollectorType.USAGE -> "Apps opened"
+        CollectorType.USB -> "Cable connections"
+        CollectorType.FILE_SCAN -> "File checks"
+        CollectorType.SESSION_CONTROLLER -> "Repair check"
     }
 
     fun ScanTargetType.displayName(): String = when (this) {
-        ScanTargetType.SAF_FOLDER -> "SAF Folder"
-        ScanTargetType.MEDIASTORE_IMAGES -> "MediaStore Images"
-        ScanTargetType.MEDIASTORE_VIDEO -> "MediaStore Video"
-        ScanTargetType.MEDIASTORE_AUDIO -> "MediaStore Audio"
-        ScanTargetType.MEDIASTORE_FILES -> "MediaStore Files"
+        ScanTargetType.SAF_FOLDER -> "Selected folder"
+        ScanTargetType.MEDIASTORE_IMAGES -> "Photos"
+        ScanTargetType.MEDIASTORE_VIDEO -> "Videos"
+        ScanTargetType.MEDIASTORE_AUDIO -> "Audio"
+        ScanTargetType.MEDIASTORE_FILES -> "Other files"
     }
 
     fun ScanType.displayName(): String = when (this) {
-        ScanType.BASELINE -> "Baseline Scan"
-        ScanType.PERIODIC -> "Periodic Scan"
-        ScanType.RECOVERY -> "Recovery Scan"
-        ScanType.FINAL -> "Final Scan"
+        ScanType.BASELINE -> "Starting file check"
+        ScanType.PERIODIC -> "Repeat file check"
+        ScanType.RECOVERY -> "File check after a pause"
+        ScanType.FINAL -> "Final file check"
     }
 
     fun GapReason.displayName(): String = when (this) {
-        GapReason.SYSTEM_DELAYED_WORK -> "System Delayed Work"
-        GapReason.PROCESS_RESTART -> "Process Restart"
-        GapReason.PROCESS_KILLED -> "Process Killed by System"
-        GapReason.REBOOT_DETECTED -> "Device Reboot Detected"
-        GapReason.FORCE_STOP_SUSPECTED -> "Force-Stop Suspected"
-        GapReason.PERMISSION_REVOKED -> "Permission Revoked"
-        GapReason.PERMISSION_LOST -> "Permission Lost"
-        GapReason.FOREGROUND_SERVICE_NOT_ALLOWED -> "Foreground Service Restricted"
-        GapReason.STORAGE_ACCESS_LOST -> "Storage Access Lost"
-        GapReason.PROVIDER_UNAVAILABLE -> "Provider Unavailable"
-        GapReason.SYSTEM_RESTRICTION -> "System Restriction"
-        GapReason.COLLECTOR_FAILURE -> "Collector Failure"
+        GapReason.SYSTEM_DELAYED_WORK -> "Check ran late"
+        GapReason.PROCESS_RESTART -> "App restarted"
+        GapReason.PROCESS_KILLED -> "Phone closed the app"
+        GapReason.REBOOT_DETECTED -> "Phone restarted"
+        GapReason.FORCE_STOP_SUSPECTED -> "App may have been stopped"
+        GapReason.PERMISSION_REVOKED -> "Access was removed"
+        GapReason.PERMISSION_LOST -> "Access was lost"
+        GapReason.FOREGROUND_SERVICE_NOT_ALLOWED -> "Phone paused checks"
+        GapReason.STORAGE_ACCESS_LOST -> "Folder access was lost"
+        GapReason.PROVIDER_UNAVAILABLE -> "Files were not available"
+        GapReason.SYSTEM_RESTRICTION -> "Phone paused checks"
+        GapReason.COLLECTOR_FAILURE -> "Check could not finish"
         GapReason.OWNER_STOPPED -> "Stopped by Owner"
-        GapReason.UNKNOWN -> "Unknown Interruption"
+        GapReason.UNKNOWN -> "Reason not known"
     }
 
     fun GapIntervalKnowledge.displayName(): String = when (this) {
-        GapIntervalKnowledge.EXACT -> "Exact interval known"
-        GapIntervalKnowledge.ESTIMATED -> "Estimated interval"
-        GapIntervalKnowledge.OPEN_OR_END_UNKNOWN -> "Open / end unknown"
-        GapIntervalKnowledge.UNKNOWN -> "Interval unknown (not reconstructed)"
+        GapIntervalKnowledge.EXACT -> "Time known"
+        GapIntervalKnowledge.ESTIMATED -> "Time is approximate"
+        GapIntervalKnowledge.OPEN_OR_END_UNKNOWN -> "End time not known"
+        GapIntervalKnowledge.UNKNOWN -> "Time not known"
     }
 
     fun ReportCoverage.displayName(): String = when (this) {
-        ReportCoverage.COMPLETE_SELECTED_SCOPE -> "Complete Selected Scope"
-        ReportCoverage.PARTIAL -> "Partial Coverage"
+        ReportCoverage.COMPLETE_SELECTED_SCOPE -> "All selected items checked"
+        ReportCoverage.PARTIAL -> "Some items could not be checked"
         ReportCoverage.UNAVAILABLE -> "Unavailable"
     }
 }

@@ -76,6 +76,18 @@ class DefaultMonitoringControllerSessionTest {
             capabilities.setStatus(CapabilityId.SAF_FOLDER_ACCESS, CapabilityStatus.GRANTED,
                 RepairAuditFixtures.TARGET_ID)
         }
+
+        fun grantTargets(targets: List<ScanTarget>) {
+            capabilities.setStatus(CapabilityId.USAGE_ACCESS, CapabilityStatus.GRANTED)
+            targets.forEach { target ->
+                val capability = if (target.type == ScanTargetType.SAF_FOLDER) {
+                    CapabilityId.SAF_FOLDER_ACCESS
+                } else {
+                    CapabilityId.MEDIASTORE_ACCESS
+                }
+                capabilities.setStatus(capability, CapabilityStatus.GRANTED, target.id)
+            }
+        }
     }
 
     private fun request(interval: Long? = 60L) = StartRepairSessionRequest(
@@ -89,6 +101,74 @@ class DefaultMonitoringControllerSessionTest {
         assertNotNull(result.session?.deviceObservationId)
         assertNotNull(result.session?.initialPermissionSnapshotId)
         assertEquals(listOf(60L), h.sessionScheduler.scheduled)
+    }
+
+    @Test fun appsOnlySessionStartsWithAnEmptySelectedFileBaseline() = runBlocking {
+        val h = Harness()
+        h.grantTargets(emptyList())
+        val selectedApps = listOf(WatchedApp("com.example.selected", "Selected"))
+
+        val result = h.controller().startFullRepairSession(
+            StartRepairSessionRequest(selectedApps, emptyList(), 30L)
+        ) as MonitoringCommandResult.Success
+
+        assertEquals(SessionStatus.ACTIVE, result.session?.status)
+        assertEquals(selectedApps, result.session?.configuration?.watchedApps)
+        assertTrue(result.session?.configuration?.scanTargets.orEmpty().isEmpty())
+        val baseline = h.inventory.getScanRun(requireNotNull(result.session?.baselineScanId))
+        assertNotNull(baseline)
+        assertTrue(baseline?.isCompleteSelectedScope == true)
+        assertTrue(baseline?.targetIds.orEmpty().isEmpty())
+        assertEquals(listOf(30L), h.sessionScheduler.scheduled)
+    }
+
+    @Test fun rejectsSessionWithNoSelectedAppsOrFileTargets() = runBlocking {
+        val h = Harness()
+        h.grantTargets(emptyList())
+
+        val result = h.controller().startFullRepairSession(
+            StartRepairSessionRequest(emptyList(), emptyList())
+        ) as MonitoringCommandResult.Rejected
+
+        assertEquals(MonitoringRejectionReason.INVALID_CONFIGURATION, result.reason)
+        assertNull(h.sessions.getCurrentSession())
+        assertEquals(OperatingMode.INACTIVE, h.modes.getModeState().mode)
+    }
+
+    @Test fun selectedFileTargetsAreTheOnlyTargetsFrozenIntoEachSession() = runBlocking {
+        val folderA = RepairAuditFixtures.targets[0]
+        val folderB = ScanTarget("folder-b", ScanTargetType.SAF_FOLDER, "Folder B", "content://test/tree/b")
+        val images = ScanTarget("target-images", ScanTargetType.MEDIASTORE_IMAGES, "Images")
+        val video = ScanTarget("target-video", ScanTargetType.MEDIASTORE_VIDEO, "Videos")
+        val audio = ScanTarget("target-audio", ScanTargetType.MEDIASTORE_AUDIO, "Audio")
+        val selectedApp = WatchedApp("com.example.selected", "Selected")
+        val cases = listOf(
+            listOf(folderA) to emptyList(),
+            listOf(folderA, folderB) to listOf(selectedApp),
+            emptyList<ScanTarget>() to listOf(selectedApp),
+            listOf(images) to emptyList(),
+            listOf(video) to emptyList(),
+            listOf(audio) to emptyList(),
+            listOf(images, video) to emptyList(),
+            listOf(images, audio) to emptyList(),
+            listOf(video, audio) to emptyList(),
+            listOf(folderA, images, audio) to listOf(selectedApp),
+            listOf(folderA, folderB, images, video, audio) to listOf(selectedApp)
+        )
+
+        cases.forEach { (targets, apps) ->
+            val h = Harness()
+            h.grantTargets(targets)
+            val result = h.controller().startFullRepairSession(
+                StartRepairSessionRequest(apps, targets, 30L)
+            ) as MonitoringCommandResult.Success
+
+            assertEquals(SessionStatus.ACTIVE, result.session?.status)
+            assertEquals(targets, result.session?.configuration?.scanTargets)
+            assertEquals(apps, result.session?.configuration?.watchedApps)
+            val baseline = h.inventory.getScanRun(requireNotNull(result.session?.baselineScanId))
+            assertEquals(targets.map { it.id }.toSet(), baseline?.targetIds?.toSet())
+        }
     }
 
     @Test fun partialBaselineLeavesPreparingAndSchedulesNothing() = runBlocking {

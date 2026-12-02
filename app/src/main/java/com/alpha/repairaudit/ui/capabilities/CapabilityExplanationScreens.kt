@@ -301,12 +301,12 @@ fun CapabilityExplanationScreen(
         when (selectedTab) {
             0 -> CanMonitorScreen(
                 items = uiState.canMonitorItems,
-                primaryButtonLabel = "View Limitations",
+                primaryButtonLabel = "What may be missed",
                 onPrimaryClick = { selectedTab = 1 }
             )
             else -> CannotMonitorScreen(
                 items = uiState.cannotMonitorItems,
-                secondaryButtonLabel = "Can Monitor",
+                secondaryButtonLabel = "Can check",
                 onSecondaryClick = { selectedTab = 0 },
                 primaryButtonLabel = null,
                 onPrimaryClick = null
@@ -351,7 +351,7 @@ private fun CapabilityDisclosureCard(
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.capabilityCopy(item.id)?.first ?: item.title,
+                    text = com.alpha.repairaudit.ui.components.capabilityCopy(item.id)?.first ?: com.alpha.repairaudit.ui.components.consumerCopy(item.title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface

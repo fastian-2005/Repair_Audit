@@ -121,26 +121,26 @@ internal object StandbyFormatters {
     }
 
     fun CollectorType.displayName(): String = when (this) {
-        CollectorType.USAGE -> "Usage Stats Collector"
-        CollectorType.USB -> "USB Signal Collector"
-        CollectorType.FILE_SCAN -> "File Scan Collector"
-        CollectorType.SESSION_CONTROLLER -> "Monitoring Controller"
+        CollectorType.USAGE -> "Apps opened"
+        CollectorType.USB -> "Cable connections"
+        CollectorType.FILE_SCAN -> "File checks"
+        CollectorType.SESSION_CONTROLLER -> "Repair check"
     }
 
     fun GapReason.displayName(): String = when (this) {
-        GapReason.SYSTEM_DELAYED_WORK -> "WorkManager / System Delay"
-        GapReason.PROCESS_RESTART -> "Process Restart"
-        GapReason.PROCESS_KILLED -> "Process Killed by System"
-        GapReason.REBOOT_DETECTED -> "Device Reboot Detected"
-        GapReason.FORCE_STOP_SUSPECTED -> "Force-Stop Suspected"
-        GapReason.PERMISSION_REVOKED -> "Permission Revoked"
-        GapReason.PERMISSION_LOST -> "Permission Lost"
-        GapReason.FOREGROUND_SERVICE_NOT_ALLOWED -> "Foreground Service Restricted"
-        GapReason.STORAGE_ACCESS_LOST -> "Storage Access Lost"
-        GapReason.PROVIDER_UNAVAILABLE -> "Provider Unavailable"
+        GapReason.SYSTEM_DELAYED_WORK -> "Check ran late"
+        GapReason.PROCESS_RESTART -> "App restarted"
+        GapReason.PROCESS_KILLED -> "Phone closed the app"
+        GapReason.REBOOT_DETECTED -> "Phone restarted"
+        GapReason.FORCE_STOP_SUSPECTED -> "App may have been stopped"
+        GapReason.PERMISSION_REVOKED -> "Access was removed"
+        GapReason.PERMISSION_LOST -> "Access was lost"
+        GapReason.FOREGROUND_SERVICE_NOT_ALLOWED -> "Phone paused checks"
+        GapReason.STORAGE_ACCESS_LOST -> "Folder access was lost"
+        GapReason.PROVIDER_UNAVAILABLE -> "Files were not available"
         GapReason.SYSTEM_RESTRICTION -> "System Background Restriction"
-        GapReason.COLLECTOR_FAILURE -> "Collector Failure"
+        GapReason.COLLECTOR_FAILURE -> "Check could not finish"
         GapReason.OWNER_STOPPED -> "Paused or Stopped by Owner"
-        GapReason.UNKNOWN -> "Unknown Interruption"
+        GapReason.UNKNOWN -> "Reason not known"
     }
 }

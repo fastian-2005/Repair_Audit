@@ -184,7 +184,7 @@ fun SessionCollectorHealthCard(
 
             if (latestPerCollector.isEmpty()) {
                 Text(
-                    text = "No check health snapshots recorded for this session yet.",
+                    text = "No check results saved for this repair yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -252,7 +252,7 @@ fun SessionMonitoringGapsCard(
 
             if (sorted.isEmpty()) {
                 Text(
-                    text = "No monitoring gaps recorded for this session.",
+                    text = "No missed checks recorded during this repair.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -439,7 +439,7 @@ fun FinishSessionConfirmationDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Finish Repair Session?",
+                text = "Finish repair check?",
                 fontWeight = FontWeight.Bold
             )
         },
@@ -451,7 +451,7 @@ fun FinishSessionConfirmationDialog(
                 )
                 if (isInterrupted) {
                     Text(
-                        text = "Note: Because monitoring experienced an interruption, recorded monitoring gaps remain preserved in the final report.",
+                        text = "Some activity was missed. Your report will show what the app could not check.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )
@@ -479,7 +479,7 @@ fun FinishSessionConfirmationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Keep Monitoring")
+                Text("Keep checking")
             }
         }
     )

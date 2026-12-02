@@ -10,7 +10,6 @@ data class FileScanRequest(
 ) {
     init {
         require(scanRunId.isNotBlank() && sessionId.isNotBlank())
-        require(targets.isNotEmpty())
         require(targets.map { it.id }.distinct().size == targets.size)
         require(requestedAtEpochMillis >= 0)
     }

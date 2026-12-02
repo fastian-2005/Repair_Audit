@@ -114,7 +114,7 @@ fun StandbySettingsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -285,7 +285,7 @@ internal fun StandbyStateSummaryCard(
     }
 
     val reasonText = when (uiState.pauseReason) {
-        StandbyPauseReason.OWNER_PAUSED -> "Paused manually by owner. Resume when you want periodic background checks again."
+        StandbyPauseReason.OWNER_PAUSED -> "You paused background checks. Continue when you want them to run again."
         StandbyPauseReason.SYSTEM_PAUSED -> if (uiState.isWorkScheduled == false) {
             "Background checks are turned on but are not running."
         } else {
@@ -299,10 +299,10 @@ internal fun StandbyStateSummaryCard(
                 uiState.isWorkScheduled == true ->
                     "Waiting for the first background check."
                 else ->
-                    "Background checks mode is enabled."
+                    "Background checks are on."
             }
-            StandbyDisplayState.DISABLED -> "Background checks is turned off."
-            StandbyDisplayState.PAUSED -> "Background checks is paused."
+            StandbyDisplayState.DISABLED -> "Background checks are off."
+            StandbyDisplayState.PAUSED -> "Background checks are paused."
         }
     }
 

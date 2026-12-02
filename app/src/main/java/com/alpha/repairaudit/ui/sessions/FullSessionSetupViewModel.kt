@@ -23,7 +23,6 @@ import com.alpha.repairaudit.core.repository.FileInventoryRepository
 import com.alpha.repairaudit.core.repository.MonitoringController
 import com.alpha.repairaudit.core.repository.OperatingModeRepository
 import com.alpha.repairaudit.core.repository.SessionRepository
-import com.alpha.repairaudit.monitoring.files.FolderAccessStatus
 import com.alpha.repairaudit.monitoring.files.MonitoredFolder
 import com.alpha.repairaudit.monitoring.files.SafFolderManager
 import com.alpha.repairaudit.monitoring.files.ScanConfigurationManager
@@ -55,6 +54,14 @@ data class SelectableMediaTarget(
 ) {
     val isAccessible: Boolean
         get() = accessLevel == PermissionAccessLevel.FULL || accessLevel == PermissionAccessLevel.PARTIAL
+
+    /**
+     * A MediaStore category target covers every item in that collection, so it can only be
+     * selected with FULL access. Limited ("selected photos") access yields PARTIAL coverage,
+     * which can never activate monitoring (D-027), so it is not selectable for a session.
+     */
+    val isSelectable: Boolean
+        get() = accessLevel == PermissionAccessLevel.FULL
 }
 
 /**
@@ -103,6 +110,10 @@ data class FullSessionSetupUiState(
     val selectedWatchedApps: List<WatchedApp>
         get() = watchedApps.filter { it.isSelected }.map { it.app }
 
+    /** True when at least one folder, media category or app was explicitly selected. */
+    val hasAnySelectedSource: Boolean
+        get() = selectedTargets.isNotEmpty() || selectedWatchedApps.isNotEmpty()
+
     val hasActiveOrPreparingSession: Boolean
         get() = operatingMode == OperatingMode.FULL_REPAIR_SESSION || currentSession != null
 
@@ -114,7 +125,7 @@ data class FullSessionSetupUiState(
         get() = !isLoading &&
             !isStarting &&
             !hasActiveOrPreparingSession &&
-            selectedTargets.isNotEmpty() &&
+            hasAnySelectedSource &&
             missingRequiredCapabilities.isEmpty() &&
             hasAcknowledgedSetupLimitations
 }
@@ -194,11 +205,9 @@ class FullSessionSetupViewModel(
                 val currentSession = sessionRepository.getCurrentSession()
 
                 val currentState = _uiState.value
+                // Folders are never pre-selected: the owner ticks each folder for this session.
                 val safIds = if (!hasInitializedSelections) {
-                    safFolders
-                        .filter { it.accessStatus is FolderAccessStatus.Accessible }
-                        .map { it.target.id }
-                        .toSet()
+                    emptySet()
                 } else {
                     val availableIds = safFolders.map { it.target.id }.toSet()
                     currentState.selectedSafTargetIds.intersect(availableIds)
@@ -211,16 +220,13 @@ class FullSessionSetupViewModel(
                     .associate { it.category to it.isSelected }
                 val mediaItems = MediaCategory.entries.map { category ->
                     val access = mediaMap[category]?.accessLevel ?: PermissionAccessLevel.DENIED
-                    val accessible = access == PermissionAccessLevel.FULL ||
-                        access == PermissionAccessLevel.PARTIAL
+                    val selectable = access == PermissionAccessLevel.FULL
+                    // Only an explicit stored or current choice selects a category. An empty
+                    // stored choice selects nothing; it never expands to every accessible category.
                     val isSelected = if (!hasInitializedSelections) {
-                        if (storedMediaCategories.isNotEmpty()) {
-                            (category in storedMediaCategories) && accessible
-                        } else {
-                            accessible
-                        }
+                        (category in storedMediaCategories) && selectable
                     } else {
-                        (previousMediaSelection[category] ?: false) && accessible
+                        (previousMediaSelection[category] ?: false) && selectable
                     }
                     SelectableMediaTarget(
                         category = category,
@@ -230,6 +236,9 @@ class FullSessionSetupViewModel(
                     )
                 }
 
+                // Stored watched apps are the owner's previous explicit choice. The default list is
+                // only offered as unselected suggestions and never silently joins the scope.
+                val storedPackages = storedApps.map { it.packageName }.toSet()
                 val appsSource = storedApps.ifEmpty { DEFAULT_WATCHED_APPS }
                 val previousAppsSelection = currentState.watchedApps
                     .associate { it.app.packageName to it.isSelected }
@@ -237,9 +246,9 @@ class FullSessionSetupViewModel(
                     SelectableWatchedApp(
                         app = app,
                         isSelected = if (!hasInitializedSelections) {
-                            true
+                            app.packageName in storedPackages
                         } else {
-                            previousAppsSelection[app.packageName] ?: true
+                            previousAppsSelection[app.packageName] ?: false
                         }
                     )
                 }
@@ -250,12 +259,9 @@ class FullSessionSetupViewModel(
                     .filter { it.isSelected }
                     .map { it.category }
                     .toSet()
+                // Only the selected categories are checked; an empty selection checks none.
                 val report = permissionStatusChecker.checkAll(
-                    selectedMediaCategories = if (selectedMediaSet.isEmpty()) {
-                        MediaCategory.entries.toSet()
-                    } else {
-                        selectedMediaSet
-                    }
+                    selectedMediaCategories = selectedMediaSet
                 )
 
                 val missingRequired = computeMissingRequiredCapabilities(
@@ -311,6 +317,19 @@ class FullSessionSetupViewModel(
 
     fun onToggleMediaTarget(category: MediaCategory) {
         val current = _uiState.value
+        val toggled = current.mediaTargets.firstOrNull { it.category == category } ?: return
+        if (!toggled.isSelected && !toggled.isSelectable) {
+            _uiState.value = current.copy(
+                errorMessage = if (toggled.accessLevel == PermissionAccessLevel.PARTIAL) {
+                    "${toggled.target.displayName}: only some items are shared with Repair Audit. " +
+                        "A repair session checks the whole ${toggled.target.displayName} collection, " +
+                        "so allow access to all ${toggled.target.displayName.lowercase()} first."
+                } else {
+                    "${toggled.target.displayName}: allow access in permissions before selecting it."
+                }
+            )
+            return
+        }
         val updatedMedia = current.mediaTargets.map { item ->
             if (item.category == category) {
                 item.copy(isSelected = !item.isSelected)
@@ -393,10 +412,10 @@ class FullSessionSetupViewModel(
             )
             return
         }
-        if (state.selectedTargets.isEmpty()) {
+        if (!state.hasAnySelectedSource) {
             _uiState.value = state.copy(
                 isConfirmationDialogVisible = false,
-                errorMessage = "Select at least one SAF folder or MediaStore scope target before starting."
+                errorMessage = EMPTY_SELECTION_MESSAGE
             )
             return
         }
@@ -448,10 +467,10 @@ class FullSessionSetupViewModel(
             )
             return
         }
-        if (state.selectedTargets.isEmpty()) {
+        if (!state.hasAnySelectedSource) {
             _uiState.value = state.copy(
                 isConfirmationDialogVisible = false,
-                errorMessage = "Select at least one SAF folder or MediaStore scope target before starting."
+                errorMessage = EMPTY_SELECTION_MESSAGE
             )
             return
         }
@@ -665,6 +684,9 @@ class FullSessionSetupViewModel(
     }
 
     companion object {
+        const val EMPTY_SELECTION_MESSAGE =
+            "Select at least one folder, media category or app before starting."
+
         val DEFAULT_WATCHED_APPS: List<WatchedApp> = listOf(
             WatchedApp("com.android.settings", "Settings"),
             WatchedApp("com.google.android.apps.photos", "Photos"),

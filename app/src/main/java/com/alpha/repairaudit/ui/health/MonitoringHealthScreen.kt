@@ -156,7 +156,7 @@ fun MonitoringHealthContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)

@@ -220,7 +220,7 @@ fun FullSessionSetupContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -332,7 +332,7 @@ fun FullSessionSetupContent(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = folder.target.displayName,
+                                    text = com.alpha.repairaudit.ui.components.friendlyLocation(folder.target.displayName),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -364,11 +364,16 @@ fun FullSessionSetupContent(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
+                Text(
+                    text = "Each ticked type checks every item of that type on this phone. Types you leave unticked are not checked.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 uiState.mediaTargets.forEach { item ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = item.isAccessible && !uiState.hasActiveOrPreparingSession) {
+                            .clickable(enabled = (item.isSelectable || item.isSelected) && !uiState.hasActiveOrPreparingSession) {
                                 onToggleMediaTarget(item.category)
                             },
                         verticalAlignment = Alignment.CenterVertically
@@ -376,7 +381,7 @@ fun FullSessionSetupContent(
                         Checkbox(
                             checked = item.isSelected,
                             onCheckedChange = { onToggleMediaTarget(item.category) },
-                            enabled = item.isAccessible && !uiState.hasActiveOrPreparingSession
+                            enabled = (item.isSelectable || item.isSelected) && !uiState.hasActiveOrPreparingSession
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -386,8 +391,8 @@ fun FullSessionSetupContent(
                             )
                             Text(
                                 text = when (item.accessLevel) {
-                                    PermissionAccessLevel.FULL -> "All selected items can be checked"
-                                    PermissionAccessLevel.PARTIAL -> "Only items you chose can be checked"
+                                    PermissionAccessLevel.FULL -> "Checks all items of this type"
+                                    PermissionAccessLevel.PARTIAL -> "Only some items are shared. Allow access to all to use this in a session"
                                     PermissionAccessLevel.DENIED -> "Access needed"
                                     PermissionAccessLevel.UNSUPPORTED -> "Not available on this phone"
                                 },
@@ -411,6 +416,11 @@ fun FullSessionSetupContent(
                     text = "Apps to include (${uiState.selectedWatchedApps.size} selected)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "App use is recorded only for the apps you select. Separately, the session notes any app installed, removed or updated on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -602,7 +612,7 @@ fun FullSessionSetupContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 TextButton(onClick = onOpenPreRepairChecklist) {
-                    Text("Review Pre-Repair Handover Checklist")
+                    Text("Open checklist")
                 }
             }
         }

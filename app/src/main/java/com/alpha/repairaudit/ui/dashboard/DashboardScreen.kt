@@ -156,7 +156,7 @@ fun DashboardContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -350,7 +350,7 @@ private fun OperatingModeCard(
         }
         OperatingMode.INACTIVE -> Quad(
             "Inactive",
-            "No background standby or repair session monitoring is currently active.",
+            "Checks are off. Phone activity is not being recorded.",
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -377,7 +377,7 @@ private fun OperatingModeCard(
                 color = onBadgeColor
             )
             Text(
-                text = "Standby Preference: ${if (standbyEnabled) "Enabled" else "Disabled"} | Updated: ${SessionFormatters.formatTimestamp(modeState.updatedAtEpochMillis)}",
+                text = "Background checks: ${if (standbyEnabled) "On" else "Off"} · Changed: ${SessionFormatters.formatTimestamp(modeState.updatedAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = onBadgeColor
             )
@@ -681,7 +681,7 @@ private fun RecentActivityCard(
                             )
                             if (canOpenFinding) {
                                 Text(
-                                    text = "Tap for evidence details",
+                                    text = "View change details",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )

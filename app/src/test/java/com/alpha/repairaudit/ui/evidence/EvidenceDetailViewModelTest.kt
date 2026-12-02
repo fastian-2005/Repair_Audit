@@ -294,8 +294,9 @@ class EvidenceDetailViewModelTest {
         assertNotNull(actualChangeTs)
         assertNull(actualChangeTs?.epochMillis)
         assertTrue(actualChangeTs?.fallbackNote?.contains("infers difference") == true)
-        assertEquals("Inferred", EvidenceClassification.INFERRED.presentation().shortLabel)
-        assertTrue(EvidenceClassification.INFERRED.presentation().label.contains("Not Confirmed"))
+        assertEquals("Possible change", EvidenceClassification.INFERRED.presentation().shortLabel)
+        assertEquals("Possible change", EvidenceClassification.INFERRED.presentation().label)
+        assertTrue(EvidenceClassification.INFERRED.presentation().caveatText.contains("does not show who"))
     }
 
     @Test

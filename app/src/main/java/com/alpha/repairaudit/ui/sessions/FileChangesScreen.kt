@@ -134,7 +134,7 @@ fun FileChangesContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -484,7 +484,7 @@ private fun UnavailableItemsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${notice.item.displayName ?: "Unnamed item"} · Could not check",
+                        text = "${com.alpha.repairaudit.ui.components.friendlyFileName(notice.item.displayName)} · Could not check",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error,
@@ -502,7 +502,7 @@ private fun UnavailableItemsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(notice.explanation),
+                    text = com.alpha.repairaudit.ui.components.findingDescription(com.alpha.repairaudit.core.model.FileChangeType.UNAVAILABLE),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -556,7 +556,7 @@ private fun ScreenshotsAndRecordingsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
+                    text = "The file name, type or folder suggests a picture or recording of the screen. This is a possible match.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -605,7 +605,7 @@ private fun DownloadsAndApksCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
+                    text = "The file name, type or folder suggests a download or an app file. This is a possible match.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -665,7 +665,7 @@ private fun AccessLostCard(
             )
             notices.forEach { notice ->
                 Text(
-                    text = "• ${notice.targetDisplayName}: Could not check ${notice.previouslyKnownCount} earlier items. They are not counted as deleted.",
+                    text = "• ${com.alpha.repairaudit.ui.components.friendlyLocation(notice.targetDisplayName)}: Could not check ${notice.previouslyKnownCount} earlier items. They are not counted as deleted.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
@@ -714,7 +714,7 @@ private fun AdditionsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = com.alpha.repairaudit.ui.components.consumerCopy(add.explanation),
+                        text = com.alpha.repairaudit.ui.components.findingDescription(com.alpha.repairaudit.core.model.FileChangeType.ADDED),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -753,7 +753,7 @@ private fun RemovalsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Possibly removed: ${rem.priorItem.displayName ?: "Unnamed item"}",
+                            text = "Possibly removed: ${com.alpha.repairaudit.ui.components.friendlyFileName(rem.priorItem.displayName)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -787,7 +787,7 @@ private fun RemovalsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Could not check: ${unavail.priorItem.displayName ?: "Unnamed item"}",
+                            text = "Could not check: ${com.alpha.repairaudit.ui.components.friendlyFileName(unavail.priorItem.displayName)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f)
@@ -910,7 +910,7 @@ private fun MovesAndRenamesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = com.alpha.repairaudit.ui.components.consumerCopy(move.explanation),
+                        text = com.alpha.repairaudit.ui.components.findingDescription(com.alpha.repairaudit.core.model.FileChangeType.LIKELY_MOVED_OR_RENAMED),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -997,7 +997,7 @@ private fun DuplicatesCard(
                             }
                             group.entries.forEach { entry ->
                                 Text(
-                                    text = "• ${entry.displayName} — ${com.alpha.repairaudit.ui.components.friendlyLocation(entry.location)}",
+                                    text = "• ${com.alpha.repairaudit.ui.components.friendlyFileName(entry.displayName)} — ${com.alpha.repairaudit.ui.components.friendlyLocation(entry.location)}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
@@ -1008,7 +1008,7 @@ private fun DuplicatesCard(
                             }
                             if (findingId != null && onOpenFinding != null) {
                                 Text(
-                                    text = "Tap for evidence details",
+                                    text = "View change details",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -1067,13 +1067,13 @@ private fun PersistedFindingsCard(
                     EvidenceClassificationBadge(finding.classification, compact = true)
                 }
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
+                    text = com.alpha.repairaudit.ui.components.findingDescription(finding.type),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (onOpenFindingDetail != null) {
                     Text(
-                        text = "Tap for evidence details",
+                        text = "View change details",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1109,7 +1109,7 @@ private fun FindingRowContainer(
         content()
         if (canOpen) {
             Text(
-                text = "Tap for evidence details",
+                text = "View change details",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )

@@ -40,7 +40,6 @@ import com.alpha.repairaudit.core.model.ScanRun
 import com.alpha.repairaudit.core.model.ScanStatus
 import com.alpha.repairaudit.core.model.ScanType
 import com.alpha.repairaudit.core.model.UsbConnectionObservation
-import com.alpha.repairaudit.monitoring.files.FileChangeDetectionEngine
 import com.alpha.repairaudit.ui.sessions.SessionFormatters
 import com.alpha.repairaudit.ui.sessions.SessionFormatters.displayName
 import com.alpha.repairaudit.ui.theme.RepairAuditTheme
@@ -100,7 +99,16 @@ fun EvidenceDetailContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.headline),
+                text = uiState.finding?.let {
+                    when (it.type) {
+                        com.alpha.repairaudit.core.model.FileChangeType.ADDED -> "New file"
+                        com.alpha.repairaudit.core.model.FileChangeType.REMOVED -> "File not found"
+                        com.alpha.repairaudit.core.model.FileChangeType.MODIFIED -> "Changed file"
+                        com.alpha.repairaudit.core.model.FileChangeType.LIKELY_MOVED_OR_RENAMED -> "Possibly moved or renamed"
+                        com.alpha.repairaudit.core.model.FileChangeType.DUPLICATE -> "Matching copies"
+                        com.alpha.repairaudit.core.model.FileChangeType.UNAVAILABLE -> "Could not check"
+                    }
+                } ?: "Activity details",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -115,7 +123,7 @@ fun EvidenceDetailContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -137,16 +145,16 @@ fun EvidenceDetailContent(
         EvidenceClassificationCallout(classification = uiState.classification)
 
         // Explanation & Summary
-        DetailSectionCard(title = "Finding Summary") {
+        DetailSectionCard(title = "What this means") {
             Text(
-                text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.summaryExplanation),
+                text = uiState.finding?.let { com.alpha.repairaudit.ui.components.findingDescription(it.type) } ?: "Recorded information from this check. The app cannot tell who made a change.",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
 
         DetailSectionCard(title = "When it was checked") {
             if (uiState.timestampDetails.isEmpty()) {
-                Text("No timestamps recorded.", style = MaterialTheme.typography.bodySmall)
+                Text("No times recorded.", style = MaterialTheme.typography.bodySmall)
             } else {
                 uiState.timestampDetails.forEach { ts ->
                     Text(
@@ -160,14 +168,14 @@ fun EvidenceDetailContent(
         // Baseline & Comparison File Items
         if (uiState.baselineFileItems.isNotEmpty()) {
             FileItemsDetailCard(
-                title = "Starting check File Items (${uiState.baselineFileItems.size})",
+                title = "Files before repair (${uiState.baselineFileItems.size})",
                 items = uiState.baselineFileItems,
                 targetNames = uiState.targetNames
             )
         }
         if (uiState.comparisonFileItems.isNotEmpty()) {
             FileItemsDetailCard(
-                title = "Comparison File Items (${uiState.comparisonFileItems.size})",
+                title = "Files after repair (${uiState.comparisonFileItems.size})",
                 items = uiState.comparisonFileItems,
                 targetNames = uiState.targetNames
             )
@@ -204,15 +212,14 @@ private fun FileItemsDetailCard(
 ) {
     DetailSectionCard(title = title) {
         items.forEachIndexed { idx, item ->
-            val targetName = targetNames[item.targetId] ?: item.targetId
-            val location = FileChangeDetectionEngine.formatLocation(item, targetName)
+            val folderName = targetNames[item.targetId]?.takeIf { it.isNotBlank() }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.displayName ?: "Unnamed item",
+                    text = com.alpha.repairaudit.ui.components.friendlyFileName(item.displayName),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -220,7 +227,7 @@ private fun FileItemsDetailCard(
                 EvidenceClassificationBadge(classification = item.classification, compact = true)
             }
             Text(
-                text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(location)}",
+                text = folderName?.let { "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(it)}" } ?: "Folder name not available",
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
@@ -317,7 +324,7 @@ private fun SupportingInformationCard(
 
         appEvents.forEach { ev ->
             Text(
-                text = "• ${com.alpha.repairaudit.ui.components.friendlyAppName(ev.appLabelSnapshot, ev.packageName)} was opened at ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)}",
+                text = "• ${com.alpha.repairaudit.ui.components.friendlyAppName(ev.appLabelSnapshot, ev.packageName)}: ${com.alpha.repairaudit.ui.components.activityName(ev.eventType)} at ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -343,7 +350,7 @@ private fun SupportingInformationCard(
 private fun DetailSectionCard(title: String, content: @Composable () -> Unit) {
     com.alpha.repairaudit.ui.components.ReviewSection(
         title = title,
-        initiallyExpanded = title == "Finding Summary"
+        initiallyExpanded = title == "What this means"
     ) { content() }
 }
 

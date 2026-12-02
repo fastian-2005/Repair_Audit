@@ -95,8 +95,9 @@ class UsbModeMonitoringTest {
             assertTrue(exported.getBoolean("adbEnabled"))
             assertTrue(exported.getBoolean("configured"))
             val text = com.alpha.repairaudit.reporting.AuditReportSerializer.toPlainTextReport(report, 100)
-            assertTrue(text.contains("ADB=true"))
-            assertTrue(text.contains("not proof that files were copied"))
+            assertFalse(text.contains("ADB=true"))
+            assertTrue(text.contains("File sharing was available"))
+            assertTrue(text.contains("does not confirm that any files were copied"))
         } finally { db.close() }
     }
 

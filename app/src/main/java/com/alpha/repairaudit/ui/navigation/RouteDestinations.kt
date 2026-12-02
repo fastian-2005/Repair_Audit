@@ -44,15 +44,15 @@ fun AuthenticationDestinationScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = if (isSetup) "Configure Owner Authentication" else "Unlock Repair Audit",
+            text = if (isSetup) "Set up your app lock" else "Unlock Repair Audit",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = if (isSetup) {
-                "Protect repair starting checks, session controls, and repair reports from unauthorized changes while the device is unlocked."
+                "Use a PIN to protect your repair checks and reports."
             } else {
-                "Verify owner identity to access repair session controls, timelines, and repair reports."
+                "Unlock the app to open your repair checks and reports."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -70,12 +70,12 @@ fun AuthenticationDestinationScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Authentication Gate Ready",
+                    text = "Your app lock",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "This route hosts the owner PIN/biometric verification flow before entering the authenticated Home.",
+                    text = "Use your app PIN to continue.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -87,7 +87,7 @@ fun AuthenticationDestinationScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text(if (isSetup) "Save Auth Setup & Enter Home" else "Unlock & Enter Home")
+            Text(if (isSetup) "Save and continue" else "Unlock and continue")
         }
 
         if (onBackClick != null) {
@@ -253,9 +253,9 @@ fun TimelineDestinationScreen(
         )
         Text(
             text = if (sessionId.isNullOrBlank()) {
-                "Displays chronological open app app events, screen/phone lock state changes, and USB observation signals."
+                "See apps opened, screen changes and cable connections in time order."
             } else {
-                "Filtered timeline for session: $sessionId"
+                "Activity from this repair check"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -188,7 +188,7 @@ fun ReportsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -325,7 +325,7 @@ fun ReportsContent(
 
         // B9.6 Limitations Section
         if (filter == ReportSectionFilter.ALL || filter == ReportSectionFilter.LIMITATIONS) {
-            LimitationsReportCard(section = report.limitations)
+            LimitationsReportCard(report = report)
         }
     }
 }
@@ -338,23 +338,25 @@ private fun LocalReportExportCard(
     onSaveReportAs: (ReportExportFormat) -> Unit
 ) {
     com.alpha.repairaudit.ui.components.ReviewSection("Save your report", initiallyExpanded = true) {
-        Text("Save a PDF to read or share. You choose where it goes.")
+        Text("Save a report to read or share. You choose where it goes.")
         Button(onClick = { onSaveReportAs(ReportExportFormat.PDF) }, enabled = !isExporting, modifier = Modifier.fillMaxWidth()) {
-            Text(if (isExporting) "Saving…" else "Save PDF report")
+            Text(if (isExporting) "Saving…" else "Save report")
         }
         OutlinedButton(onClick = { onExportToAppStorage(ReportExportFormat.PDF) }, enabled = !isExporting, modifier = Modifier.fillMaxWidth()) {
-            Text("Keep PDF on this phone")
+            Text("Keep report on this phone")
         }
         com.alpha.repairaudit.ui.components.ReviewSection("More ways to save") {
-            Text("Save a detailed copy for another app.")
+            Text("Save a data copy for another app to check. It keeps the information needed to check the report.")
             OutlinedButton(onClick = { onSaveReportAs(ReportExportFormat.JSON) }, enabled = !isExporting) {
-                Text("Save a detailed copy")
+                Text("Save data copy")
             }
             OutlinedButton(onClick = { onExportToAppStorage(ReportExportFormat.JSON) }, enabled = !isExporting) {
-                Text("Keep a detailed copy on this phone")
+                Text("Keep data copy on this phone")
             }
-            exports.filter { it.format == ReportExportFormat.PDF }.forEach { export ->
-                Text("PDF copy saved on ${SessionFormatters.formatTimestamp(export.exportedAtEpochMillis)}")
+            exports.forEach { export ->
+                val kind = if (export.format == ReportExportFormat.PDF) "Report copy" else "Data copy"
+                Text("$kind saved on ${SessionFormatters.formatTimestamp(export.exportedAtEpochMillis)}")
+                Text(com.alpha.repairaudit.ui.components.savedCopyCheck(export.verificationStatus))
             }
         }
     }
@@ -387,7 +389,7 @@ private fun ReportOverviewCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = com.alpha.repairaudit.ui.components.consumerCopy(overview.partialBaselineWarning),
+                        text = "The starting check missed some files. Changes in those files may be missing from this report.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontWeight = FontWeight.SemiBold
@@ -420,12 +422,12 @@ private fun ReportOverviewCard(
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         Text(
-            text = "What was checked: ${com.alpha.repairaudit.ui.components.consumerCopy(overview.overallMonitoringCoverageLabel)}",
+            text = if (overview.fileScopeCoverage == com.alpha.repairaudit.core.model.ReportCoverage.COMPLETE_SELECTED_SCOPE) "All selected files checked" else "Some files could not be checked",
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = com.alpha.repairaudit.ui.components.consumerCopy(overview.overallMonitoringCoverageDetail),
+            text = "Only selected items can be checked. Activity inside other apps stays private.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -466,7 +468,7 @@ private fun ReportOverviewCard(
                     onClick = { open(overview.sessionId) },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
-                ) { Text("Health") }
+                ) { Text("Check status") }
             }
         }
     }
@@ -502,7 +504,7 @@ private fun AppActivityReportCard(section: AppActivityReportSection) {
         }
         if (section.events.isEmpty()) {
             Text(
-                text = "No app activity or screen/phone lock events recorded during this repair session.",
+                text = "No app, screen or lock activity was recorded during this repair check.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -515,7 +517,7 @@ private fun AppActivityReportCard(section: AppActivityReportSection) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${com.alpha.repairaudit.ui.components.friendlyAppName(ev.appLabel, ev.packageName)} — ${com.alpha.repairaudit.ui.components.consumerCopy(ev.eventTypeLabel)}",
+                        text = "${com.alpha.repairaudit.ui.components.friendlyAppName(ev.appLabel, ev.packageName)} — ${com.alpha.repairaudit.ui.components.activityName(ev.eventType)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -615,7 +617,7 @@ private fun ReportFileCategoryGroup(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = entry.displayName,
+                        text = com.alpha.repairaudit.ui.components.friendlyFileName(entry.displayName),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -631,18 +633,18 @@ private fun ReportFileCategoryGroup(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Modified: ${SessionFormatters.formatTimestamp(entry.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(entry.scannedAtEpochMillis)}",
+                    text = "Last changed: ${SessionFormatters.formatTimestamp(entry.modifiedAtEpochMillis)} · Checked: ${SessionFormatters.formatTimestamp(entry.scannedAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(entry.explanation),
+                    text = com.alpha.repairaudit.ui.components.findingDescription(entry.changeType),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (canOpen) {
                     Text(
-                        text = "Tap for evidence details",
+                        text = "View change details",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -703,7 +705,7 @@ private fun MonitoringCoverageReportCard(section: MonitoringCoverageReportSectio
         } else {
             section.permissions.forEach { p ->
                 Text(
-                    text = "• ${com.alpha.repairaudit.ui.components.capabilityCopy(p.capability.name.lowercase())?.first ?: "Phone access"}: ${com.alpha.repairaudit.ui.components.friendlyStatus(p.status.name)}",
+                    text = "• ${p.targetName?.let { com.alpha.repairaudit.ui.components.friendlyLocation(it) } ?: com.alpha.repairaudit.ui.components.capabilityName(p.capability)}: ${com.alpha.repairaudit.ui.components.friendlyStatus(p.status.name)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (p.status == CapabilityStatus.GRANTED) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
                 )
@@ -724,7 +726,7 @@ private fun MonitoringCoverageReportCard(section: MonitoringCoverageReportSectio
             )
             s.targetOutcomes.forEach { t ->
                 Text(
-                    text = "  - ${t.targetName}: ${com.alpha.repairaudit.ui.components.friendlyStatus(t.status.name)} · ${t.enumeratedCount} items checked",
+                    text = "  - ${com.alpha.repairaudit.ui.components.friendlyLocation(t.targetName)}: ${com.alpha.repairaudit.ui.components.friendlyStatus(t.status.name)} · ${t.enumeratedCount} items checked",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (t.status == TargetScanStatus.COMPLETE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 )
@@ -769,22 +771,12 @@ private fun MonitoringCoverageReportCard(section: MonitoringCoverageReportSectio
 }
 
 @Composable
-private fun LimitationsReportCard(section: LimitationsReportSection) {
-    ReportSectionCard(title = "What the app could not check (${section.entries.size})") {
-        section.entries.forEachIndexed { idx, item ->
-            Text(
-                text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(item.title)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "  ${com.alpha.repairaudit.ui.components.consumerCopy(item.description)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (idx < section.entries.lastIndex) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-            }
+private fun LimitationsReportCard(report: com.alpha.repairaudit.reporting.AuditReportDocument) {
+    val limitations = com.alpha.repairaudit.reporting.readableReportLimitations(report)
+    ReportSectionCard(title = "What the app could not check") {
+        limitations.forEach { limitation ->
+            Text(text = limitation, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

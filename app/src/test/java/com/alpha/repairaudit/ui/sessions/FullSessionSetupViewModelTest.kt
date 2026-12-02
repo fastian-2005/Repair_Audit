@@ -205,15 +205,19 @@ class FullSessionSetupViewModelTest {
         val state = vm.uiState.value
         assertFalse(state.isLoading)
         assertEquals(1, state.safFolders.size)
-        assertEquals(1, state.selectedSafTargetIds.size)
-        assertEquals(3, state.selectedMediaTargets.size)
-        assertEquals(4, state.selectedTargets.size)
+        // Nothing is pre-selected: folders, media categories and apps all start unselected.
+        assertEquals(0, state.selectedSafTargetIds.size)
+        assertEquals(0, state.selectedMediaTargets.size)
+        assertEquals(0, state.selectedTargets.size)
+        assertTrue(state.selectedWatchedApps.isEmpty())
+        assertEquals(3, state.mediaTargets.size)
         assertTrue(state.missingRequiredCapabilities.isEmpty())
         assertTrue(state.watchedApps.isNotEmpty())
-        // Must still require owner acknowledgment before enabling start
-        assertFalse(state.canStartSession)
-
         vm.onAcknowledgeSetupLimitationsChanged(true)
+        assertFalse(vm.uiState.value.canStartSession)
+
+        vm.onToggleSafTarget(RepairAuditFixtures.TARGET_ID)
+        assertEquals(1, vm.uiState.value.selectedTargets.size)
         assertTrue(vm.uiState.value.canStartSession)
     }
 
@@ -250,6 +254,7 @@ class FullSessionSetupViewModelTest {
             )
         )
         val vm = buildVm()
+        vm.onToggleSafTarget(RepairAuditFixtures.TARGET_ID)
         vm.onAcknowledgeSetupLimitationsChanged(true)
 
         // Direct confirmation without opening confirmation step is rejected
@@ -284,6 +289,8 @@ class FullSessionSetupViewModelTest {
             )
         )
         val vm = buildVm()
+        vm.onToggleSafTarget(RepairAuditFixtures.TARGET_ID)
+        vm.onToggleWatchedApp(vm.uiState.value.watchedApps.first().app.packageName)
         vm.onSelectPeriodicScanInterval(30L)
         vm.onAcknowledgeSetupLimitationsChanged(true)
         vm.onRequestSessionConfirmation()
@@ -316,7 +323,7 @@ class FullSessionSetupViewModelTest {
             )
         )
         val vm = buildVm(incompleteBaseline = true)
-        vm.onToggleMediaTarget(MediaCategory.IMAGES) // still has SAF + Video + Audio selected
+        vm.onToggleMediaTarget(MediaCategory.IMAGES) // selects Images only
         vm.onAcknowledgeSetupLimitationsChanged(true)
         vm.onRequestSessionConfirmation()
         vm.onConfirmStartFullSession()
@@ -329,5 +336,115 @@ class FullSessionSetupViewModelTest {
         val afterConfirm = vm.uiState.value
         assertEquals(SessionStatus.ACTIVE, afterConfirm.currentSession?.status)
         assertFalse(afterConfirm.isPreparingWithIncompleteBaseline)
+    }
+
+    private fun safTarget() = ScanTarget(
+        id = RepairAuditFixtures.TARGET_ID,
+        type = ScanTargetType.SAF_FOLDER,
+        displayName = "Documents",
+        uri = RepairAuditFixtures.TARGET_URI
+    )
+
+    private fun startWith(
+        vm: FullSessionSetupViewModel,
+        folder: Boolean = false,
+        media: Set<MediaCategory> = emptySet(),
+        apps: Boolean = false
+    ) {
+        if (folder) vm.onToggleSafTarget(RepairAuditFixtures.TARGET_ID)
+        media.forEach(vm::onToggleMediaTarget)
+        if (apps) vm.onToggleWatchedApp(vm.uiState.value.watchedApps.first().app.packageName)
+        vm.onAcknowledgeSetupLimitationsChanged(true)
+        vm.onRequestSessionConfirmation()
+        vm.onConfirmStartFullSession()
+    }
+
+    @Test
+    fun emptySelection_neverExpandsAndCannotStart() = runBlocking {
+        inventory.replaceScanTargets(listOf(safTarget()))
+        val vm = buildVm()
+        vm.onAcknowledgeSetupLimitationsChanged(true)
+
+        val state = vm.uiState.value
+        assertTrue(state.selectedTargets.isEmpty())
+        assertTrue(state.selectedWatchedApps.isEmpty())
+        assertFalse(state.canStartSession)
+        // No media selected, so MediaStore access is not demanded for the session.
+        assertTrue(state.missingRequiredCapabilities.none { it.capability == CapabilityId.MEDIASTORE_ACCESS })
+
+        vm.onRequestSessionConfirmation()
+        assertFalse(vm.uiState.value.isConfirmationDialogVisible)
+        assertEquals(FullSessionSetupViewModel.EMPTY_SELECTION_MESSAGE, vm.uiState.value.errorMessage)
+        assertEquals(null, vm.uiState.value.currentSession)
+        assertEquals(OperatingMode.INACTIVE, vm.uiState.value.operatingMode)
+    }
+
+    @Test
+    fun appsOnly_startsSessionWithNoFileTargets() = runBlocking {
+        val vm = buildVm()
+        startWith(vm, apps = true)
+
+        val session = vm.uiState.value.currentSession
+        assertEquals(SessionStatus.ACTIVE, session?.status)
+        assertTrue(session!!.configuration.scanTargets.isEmpty())
+        assertEquals(1, session.configuration.watchedApps.size)
+        assertEquals(OperatingMode.FULL_REPAIR_SESSION, vm.uiState.value.operatingMode)
+    }
+
+    @Test
+    fun selectionCombinations_freezeExactlyTheSelectedSources() = runBlocking {
+        val images = MediaCategory.IMAGES
+        val video = MediaCategory.VIDEO
+        val audio = MediaCategory.AUDIO
+        data class Case(val folder: Boolean, val media: Set<MediaCategory>, val apps: Boolean)
+        val cases = listOf(
+            Case(true, emptySet(), false),
+            Case(false, setOf(images), false),
+            Case(false, setOf(video), false),
+            Case(false, setOf(audio), false),
+            Case(false, setOf(images, video), false),
+            Case(false, setOf(images, audio), false),
+            Case(false, setOf(video, audio), false),
+            Case(true, setOf(images), true),
+            Case(true, setOf(images, video, audio), true)
+        )
+        for (case in cases) {
+            scope.cancel()
+            setUp()
+            inventory.replaceScanTargets(listOf(safTarget()))
+            val vm = buildVm()
+            startWith(vm, folder = case.folder, media = case.media, apps = case.apps)
+
+            val session = vm.uiState.value.currentSession
+            assertEquals("$case", SessionStatus.ACTIVE, session?.status)
+            val expectedIds = buildSet {
+                if (case.folder) add(RepairAuditFixtures.TARGET_ID)
+                case.media.forEach { add(FullSessionSetupViewModel.defaultMediaTarget(it).id) }
+            }
+            assertEquals("$case", expectedIds, session!!.configuration.scanTargets.map { it.id }.toSet())
+            assertEquals("$case", if (case.apps) 1 else 0, session.configuration.watchedApps.size)
+            val baseline = inventory.getScanRun(session.baselineScanId!!)
+            assertEquals("$case", expectedIds, baseline!!.targetIds.toSet())
+        }
+    }
+
+    @Test
+    fun limitedPhotoAccess_categoryCannotBeSelected() = runBlocking {
+        val vm = buildVm(
+            mediaPerms = setOf(
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        )
+        val images = vm.uiState.value.mediaTargets.first { it.category == MediaCategory.IMAGES }
+        assertTrue(images.isAccessible)
+        assertFalse(images.isSelectable)
+
+        vm.onToggleMediaTarget(MediaCategory.IMAGES)
+        assertTrue(vm.uiState.value.selectedMediaTargets.isEmpty())
+        assertNotNull(vm.uiState.value.errorMessage)
+
+        vm.onToggleMediaTarget(MediaCategory.AUDIO)
+        assertEquals(listOf("target-audio"), vm.uiState.value.selectedMediaTargets.map { it.id })
     }
 }

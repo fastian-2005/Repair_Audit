@@ -96,9 +96,9 @@ class DefaultMonitoringController(
         val currentMode = modes.getModeState()
         if (currentMode.mode == OperatingMode.FULL_REPAIR_SESSION) return@withLock MonitoringCommandResult.Rejected(
             MonitoringRejectionReason.FULL_SESSION_ALREADY_ACTIVE)
-        if (request.scanTargets.isEmpty()) return@withLock MonitoringCommandResult.Rejected(
+        if (request.scanTargets.isEmpty() && request.watchedApps.isEmpty()) return@withLock MonitoringCommandResult.Rejected(
             MonitoringRejectionReason.INVALID_CONFIGURATION,
-            message = "The Point 1 FileScanRequest requires at least one selected scan target.")
+            message = "Select at least one app or file source before starting a repair session.")
         val requests = buildList {
             add(CapabilityRequest(CapabilityId.USAGE_ACCESS))
             request.scanTargets.forEach { target -> add(CapabilityRequest(

@@ -552,7 +552,7 @@ fun CategoryChipCard(
                 )
             }
             if (isScanning) {
-                Text("Scan...", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                Text("Checking...", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -579,20 +579,20 @@ fun EdgeCaseReportCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Simulated Self-Test Report: ${report.passedCount}/${report.totalCases} Scenarios Passed",
+                text = "Practice checks: ${report.passedCount} of ${report.totalCases} finished",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            report.results.forEach { res ->
+            report.results.forEachIndexed { index, res ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${res.edgeCaseType.name}:",
+                        text = "Check ${index + 1}:",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -602,7 +602,7 @@ fun EdgeCaseReportCard(
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = res.status.name,
+                            text = if (res.status == EdgeCaseTestStatus.PASSED) "Finished" else "Needs attention",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             color = if (res.status == EdgeCaseTestStatus.PASSED) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
@@ -637,7 +637,7 @@ fun MediaStoreItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.displayName ?: "Unnamed item",
+                    text = com.alpha.repairaudit.ui.components.friendlyFileName(item.displayName),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)

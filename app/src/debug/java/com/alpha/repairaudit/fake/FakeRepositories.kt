@@ -601,8 +601,9 @@ class FakeMonitoringController(
         val mode = modes.getModeState()
         if (mode.mode == OperatingMode.FULL_REPAIR_SESSION) return MonitoringCommandResult.Rejected(
             MonitoringRejectionReason.FULL_SESSION_ALREADY_ACTIVE)
-        if (request.scanTargets.isEmpty()) return MonitoringCommandResult.Rejected(
-            MonitoringRejectionReason.INVALID_CONFIGURATION, message = "At least one selected scan target is required by the frozen scanner contract")
+        if (request.scanTargets.isEmpty() && request.watchedApps.isEmpty()) return MonitoringCommandResult.Rejected(
+            MonitoringRejectionReason.INVALID_CONFIGURATION,
+            message = "Select at least one app or file source before starting a repair session.")
         val requests = buildList {
             add(CapabilityRequest(CapabilityId.USAGE_ACCESS))
             request.scanTargets.forEach { target -> add(CapabilityRequest(

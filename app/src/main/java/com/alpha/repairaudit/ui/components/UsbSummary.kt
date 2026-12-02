@@ -10,6 +10,6 @@ fun usbMessage(state: UsbConnectionState, mtp: Boolean?, ptp: Boolean?): UsbMess
         if (mtp == true || ptp == true)
             "File sharing was available. Files may have been copied, but the app cannot confirm that."
         else "The connection type could not be checked. The app cannot tell whether files were copied.")
-    UsbConnectionState.DISCONNECTION_SIGNAL -> UsbMessage("Cable disconnected", "The cable was unplugged. This does not tell us whether files were copied.")
+    UsbConnectionState.DISCONNECTION_SIGNAL -> UsbMessage("Cable disconnected", "No cable connection was reported when checked. This does not tell us whether files were copied.")
     UsbConnectionState.UNKNOWN -> UsbMessage("Cable status unknown", "The connection type could not be checked. The app cannot tell whether files were copied.")
 }

@@ -499,8 +499,10 @@ class ProductionRepositoryIntegrationTest {
         )
         // Wait for async DataStore setup load to complete
         withTimeout(5_000) {
-            setupVm.uiState.first { !it.isLoading && it.selectedSafTargetIds.isNotEmpty() }
+            setupVm.uiState.first { !it.isLoading && it.safFolders.isNotEmpty() }
         }
+        // Folders are never pre-selected; the owner ticks each one explicitly.
+        setupVm.uiState.value.safFolders.forEach { setupVm.onToggleSafTarget(it.target.id) }
         // Restrict selection to docsTarget only so MediaStore mock targets aren't mixed
         setupVm.uiState.value.mediaTargets.filter { it.isSelected }.forEach {
             setupVm.onToggleMediaTarget(it.category)

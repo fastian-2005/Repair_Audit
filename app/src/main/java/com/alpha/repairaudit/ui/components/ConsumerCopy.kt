@@ -2,6 +2,10 @@ package com.alpha.repairaudit.ui.components
 
 /** Copy adapters are used only for app-generated status prose, never file names or stored data. */
 fun consumerCopy(text: String): String {
+    // Operational failures may contain vendor or exception details after the colon.
+    if (Regex("(?i)^(?:failed\\b|unable\\b)|\\b(?:failed|failure|error|exception)\\b[^:\\n]*:").containsMatchIn(text)) {
+        return friendlyErrorMessage()
+    }
     var result = when (text) {
         "SAF Folder Scope" -> "Folders to check"
         "MediaStore & Photo Picker" -> "Photos, videos and audio"
@@ -67,7 +71,31 @@ fun consumerCopy(text: String): String {
         "Missed activity details" -> "Missed checks"
         else -> text
     }
+    // Remove record references before translating their labels.
+    result = result
+        .replace(Regex("(?i)\\b(?:session|scan|report|finding|target|record|item|event)\\s*(?:id|identifier)\\s*[:=]?\\s*[a-z0-9_-]+"), "")
+        .replace(Regex("(?i)\\b(?:session|scan|report|finding|target|record|item|event)[-_][a-z0-9_-]+\\b"), "")
+        .replace(Regex("\\b\\d{12,}\\b"), "")
     val terms = listOf(
+        "Usage Stats Collector" to "Apps opened", "USB Signal Collector" to "Cable connections",
+        "File Scan Collector" to "File checks", "Monitoring Controller" to "Repair check",
+        "evidence" to "information", "Evidence" to "Information",
+        "heuristics" to "comparisons", "heuristic" to "comparison",
+        "selected scope" to "selected items", "selected-scope" to "selected items",
+        "unobservable" to "not recorded", "reconstructed" to "recovered",
+        "reconcile" to "review", "reconciled" to "restored",
+        "frozen targets" to "chosen folders", "targets" to "selected items",
+        "hashes" to "file checks", "hashed" to "checked",
+        "app lifecycle" to "apps opened or left", "resumed" to "opened", "paused" to "left",
+        "stopped" to "closed", "screen interactive" to "screen turned on",
+        "screen non-interactive" to "screen turned off",
+        "inferred" to "possible", "observed" to "recorded",
+        "unavailable" to "not available", "monitoring gaps" to "missed checks",
+        "evidence" to "information", "capability" to "access check",
+        "repair session" to "repair check", "session" to "repair check",
+        "app records" to "app activity", "snapshot" to "saved check",
+        "inventory" to "files", "timestamps" to "times", "timestamp" to "time",
+        "manual resume" to "continue", "capabilities" to "what can be checked",
         "File Integrity" to "File changes", "Monitoring Coverage" to "What was checked",
         "USB Signals" to "USB Connection", "Moved to Foreground" to "App opened",
         "Moved to Background" to "App closed or left", "Foreground" to "App opened",
@@ -120,6 +148,10 @@ fun consumerCopy(text: String): String {
             "database", "query failed", "api level", "package name", "technical record"
         ).any(lowerResult::contains)
     ) return friendlyErrorMessage()
+    if (Regex("\\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\b").containsMatchIn(result) ||
+        Regex("(?i)\\b(database|sql|appops|datastore|worker|checkpoint|digest|exception|stack|sdk|epoch|opcode|checksum|enumerat\\w*|persist\\w*|heuristic\\w*|telemetry)\\b").containsMatchIn(result)) {
+        return "Some information could not be checked. Review access and try again."
+    }
     return result
         .replace(Regex("(?i)\\b(?:content|file)://\\S+"), "selected folder")
         .replace(Regex("(?i)\\b[a-f0-9]{32,}\\b"), "")
@@ -142,34 +174,45 @@ fun consumerCopy(text: String): String {
 fun friendlyStatus(value: String): String = when (value) {
     "FULL_REPAIR_SESSION" -> "Repair check"
     "LIGHTWEIGHT_STANDBY" -> "Background checks"
-    "INACTIVE" -> "Off"
-    "GRANTED" -> "Allowed"
+    "INACTIVE", "STOPPED", "DISABLED" -> "Off"
+    "GRANTED", "ENABLED" -> "Allowed"
     "DENIED" -> "Access needed"
+    "REVOKED", "PERMISSION_REVOKED" -> "Access was removed"
     "UNAVAILABLE", "UNSUPPORTED" -> "Could not check"
-    "LIMITED", "PARTIAL" -> "Limited access"
-    "PREPARING", "READY" -> "Preparing your check"
+    "LIMITED", "PARTIAL" -> "Some items could not be checked"
+    "PENDING", "PREPARING", "READY" -> "Getting ready"
     "ACTIVE", "RUNNING" -> "Checking"
-    "INTERRUPTED", "MANUAL_RESUME_REQUIRED" -> "Needs your attention"
+    "INTERRUPTED", "MANUAL_RESUME_REQUIRED", "PAUSED_BY_SYSTEM", "RECOVERY_PENDING" -> "Needs your attention"
     "AWAITING_FINAL_SCAN" -> "Finishing your check"
     "COMPLETED" -> "Finished"
-    "FAILED" -> "Could not finish"
+    "FAILED", "ERROR", "CLOUD_ITEM_OFFLINE", "PROVIDER_UNAVAILABLE", "READ_ERROR" -> "Could not finish"
     "OBSERVED" -> "Recorded"
     "INFERRED" -> "Possible change"
-    "ACCESSIBLE", "READABLE", "SUCCESS", "PASSED", "COMPLETE", "COMPLETED" -> "Checked"
-    "CANCELLED", "CANCELED" -> "Stopped"
-    "REVOKED", "PERMISSION_REVOKED" -> "Access was removed"
-    "CLOUD_ITEM_OFFLINE", "PROVIDER_UNAVAILABLE", "READ_ERROR", "ERROR", "FAILED" -> "Could not check"
+    "ACCESSIBLE", "READABLE", "SUCCESS", "PASSED", "COMPLETE" -> "Checked"
+    "RECOVERED" -> "Checks restored"
+    "CANCELLED", "CANCELED", "SKIPPED" -> "Not run"
+    "PERMISSION_MISSING" -> "Access needed"
     "UNKNOWN", "NOT_CHECKED", "NOT_EVALUATED" -> "Not checked"
     else -> "Check needed"
 }
 
 fun friendlyAppName(appName: String?, packageName: String? = null): String {
     val candidate = appName?.trim().orEmpty()
-    if (candidate.isNotEmpty() && !candidate.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) {
+    if (candidate.isNotEmpty() &&
+        !candidate.contains(Regex("://|[/\\\\]|[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) &&
+        !candidate.matches(Regex("(?i)[a-f0-9]{32,}|[0-9a-f]{8}-[0-9a-f-]{27,}"))) {
         return candidate
     }
     val fallback = packageName?.trim().orEmpty()
     return if (fallback == "android" || fallback.startsWith("com.android.")) "Phone system" else "App"
+}
+
+/** Explains the existing saved-copy check without exposing its implementation. */
+fun savedCopyCheck(status: com.alpha.repairaudit.core.model.VerificationStatus): String = when (status) {
+    com.alpha.repairaudit.core.model.VerificationStatus.VERIFIED -> "Saved copy checked; it matches the report."
+    com.alpha.repairaudit.core.model.VerificationStatus.FAILED -> "This saved copy does not match the report. Save it again."
+    com.alpha.repairaudit.core.model.VerificationStatus.UNAVAILABLE -> "The saved copy could not be checked."
+    com.alpha.repairaudit.core.model.VerificationStatus.NOT_PERFORMED -> "The saved copy has not been checked."
 }
 
 fun friendlyErrorMessage(): String =
@@ -179,6 +222,9 @@ fun friendlyLocation(value: String): String {
     val cleaned = value.trim()
     if (cleaned.isBlank()) return "Selected location"
     if (cleaned.contains("://")) return "Selected folder"
+    if (Regex("(?i)\\btarget[-_][a-z0-9_-]+\\b|\\b[0-9a-f]{8}-[0-9a-f-]{27,}\\b|\\b[a-f0-9]{32,}\\b").containsMatchIn(cleaned)) {
+        return "Selected folder"
+    }
     val name = cleaned
         .replace(Regex("(?i)^.*?/storage/emulated/\\d+/?"), "")
         .replace(Regex("(?i)^.*?/storage/[^/]+/?"), "")
@@ -187,6 +233,54 @@ fun friendlyLocation(value: String): String {
         .replace("primary:", "", ignoreCase = true)
         .trim()
     return name.ifBlank { "Selected folder" }
+}
+
+
+/** Labels for presentation only; the underlying permission requests stay unchanged. */
+fun capabilityName(id: com.alpha.repairaudit.core.model.CapabilityId): String = when (id) {
+    com.alpha.repairaudit.core.model.CapabilityId.USAGE_ACCESS -> "Apps opened"
+    com.alpha.repairaudit.core.model.CapabilityId.POST_NOTIFICATIONS -> "Alerts"
+    com.alpha.repairaudit.core.model.CapabilityId.FOREGROUND_SERVICE_START -> "Continuous checks"
+    com.alpha.repairaudit.core.model.CapabilityId.BATTERY_OPTIMIZATION_EXEMPTION -> "Battery saving"
+    com.alpha.repairaudit.core.model.CapabilityId.BACKGROUND_EXECUTION -> "Background checks"
+    com.alpha.repairaudit.core.model.CapabilityId.SAF_FOLDER_ACCESS -> "Chosen folder"
+    com.alpha.repairaudit.core.model.CapabilityId.MEDIASTORE_ACCESS -> "Photos, videos and audio"
+    com.alpha.repairaudit.core.model.CapabilityId.USB_CONNECTION_OBSERVATION -> "Cable connections"
+    com.alpha.repairaudit.core.model.CapabilityId.EXPERIMENTAL_USB_MODE -> "Cable file sharing"
+    com.alpha.repairaudit.core.model.CapabilityId.PACKAGE_LABEL_LOOKUP -> "App names"
+}
+
+fun activityName(type: com.alpha.repairaudit.core.model.AppActivityType): String = when (type) {
+    com.alpha.repairaudit.core.model.AppActivityType.FOREGROUND,
+    com.alpha.repairaudit.core.model.AppActivityType.RESUMED -> "App opened"
+    com.alpha.repairaudit.core.model.AppActivityType.BACKGROUND,
+    com.alpha.repairaudit.core.model.AppActivityType.PAUSED -> "App left"
+    com.alpha.repairaudit.core.model.AppActivityType.STOPPED -> "App closed"
+    com.alpha.repairaudit.core.model.AppActivityType.SCREEN_INTERACTIVE -> "Screen turned on"
+    com.alpha.repairaudit.core.model.AppActivityType.SCREEN_NON_INTERACTIVE -> "Screen turned off"
+    com.alpha.repairaudit.core.model.AppActivityType.KEYGUARD_SHOWN -> "Phone locked"
+    com.alpha.repairaudit.core.model.AppActivityType.KEYGUARD_HIDDEN -> "Phone unlocked"
+    com.alpha.repairaudit.core.model.AppActivityType.OTHER -> "App activity"
+}
+
+fun findingDescription(type: com.alpha.repairaudit.core.model.FileChangeType): String = when (type) {
+    com.alpha.repairaudit.core.model.FileChangeType.ADDED -> "This file appeared between checks. The app cannot tell who added it or exactly when."
+    com.alpha.repairaudit.core.model.FileChangeType.REMOVED -> "This file was not found in the later check. The app cannot tell who removed it or exactly when."
+    com.alpha.repairaudit.core.model.FileChangeType.MODIFIED -> "This file or its details changed between checks. The app cannot tell who changed it or exactly when."
+    com.alpha.repairaudit.core.model.FileChangeType.LIKELY_MOVED_OR_RENAMED -> "A matching file was found with a different name or in another folder. It may have been moved or renamed."
+    com.alpha.repairaudit.core.model.FileChangeType.DUPLICATE -> "These files have matching contents."
+    com.alpha.repairaudit.core.model.FileChangeType.UNAVAILABLE -> "Some files could not be checked. They are not counted as deleted."
+}
+
+/** Keeps real names readable without displaying generated record references or locations. */
+fun friendlyFileName(value: String?): String {
+    val name = value?.trim().orEmpty()
+    if (name.isBlank()) return "Unnamed file"
+    if (name.contains("SHA-256", true) || name.contains("sha256", true)) return "Matching files"
+    if (name.contains("://") || name.contains('/') || name.contains('\\')) return friendlyLocation(name)
+    if (name.matches(Regex("(?i)[a-f0-9]{32,}|[0-9a-f]{8}-[0-9a-f-]{27,}")) ||
+        name.matches(Regex("(?i)(session|scan|finding|target|report|item)[-_].+"))) return "Selected item"
+    return name
 }
 
 fun capabilityCopy(id: String): Pair<String, String>? = when (id) {

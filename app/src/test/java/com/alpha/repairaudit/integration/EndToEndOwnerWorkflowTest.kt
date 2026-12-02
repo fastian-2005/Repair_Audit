@@ -445,8 +445,11 @@ class EndToEndOwnerWorkflowTest {
             appVersion = "1.0-e2e"
         )
         withTimeout(5_000) {
-            setupVm.uiState.first { !it.isLoading && it.selectedSafTargetIds.size == 2 }
+            setupVm.uiState.first { !it.isLoading && it.safFolders.size == 2 }
         }
+        // Folders are never pre-selected; the owner ticks each one explicitly.
+        setupVm.uiState.value.safFolders.forEach { setupVm.onToggleSafTarget(it.target.id) }
+        assertEquals(2, setupVm.uiState.value.selectedSafTargetIds.size)
         setupVm.uiState.value.mediaTargets.filter { it.isSelected }.forEach {
             setupVm.onToggleMediaTarget(it.category)
         }

@@ -97,8 +97,8 @@ class PackageMonitoringTest {
         assertEquals(data.packageChanges, doc.packageChanges)
         val json = AuditReportSerializer.toJson(doc, now)
         assertTrue(json.contains("APP_INSTALLED")); assertTrue(json.contains("versionCode"))
-        assertTrue(AuditReportSerializer.toPlainTextReport(doc, now).contains("APP_INSTALLED"))
-        assertTrue(String(AuditReportSerializer.toPdfBytes(doc, now), Charsets.US_ASCII).contains("APP_INSTALLED"))
+        assertTrue(AuditReportSerializer.toPlainTextReport(doc, now).contains("App added"))
+        assertTrue(String(AuditReportSerializer.toPdfBytes(doc, now), Charsets.US_ASCII).contains("App added"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val modes = com.alpha.repairaudit.fake.FakeOperatingModeRepository(com.alpha.repairaudit.fake.FakeStore())

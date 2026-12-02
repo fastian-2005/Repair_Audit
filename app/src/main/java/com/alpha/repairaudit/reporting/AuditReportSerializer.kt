@@ -1,6 +1,7 @@
 package com.alpha.repairaudit.reporting
 
 import com.alpha.repairaudit.core.model.EvidenceClassification
+import com.alpha.repairaudit.ui.components.*
 import com.alpha.repairaudit.ui.sessions.SessionFormatters
 import com.alpha.repairaudit.ui.sessions.SessionFormatters.displayName
 import com.alpha.repairaudit.ui.standby.StandbyFormatters
@@ -230,81 +231,75 @@ object AuditReportSerializer {
         document: AuditReportDocument,
         exportedAtEpochMillis: Long
     ): String {
-        val ov = document.overview
-        val fi = document.fileIntegrity
-        val mc = document.monitoringCoverage
-        val aa = document.appActivity
-        val lim = document.limitations
+        val overview = document.overview
+        val files = document.fileIntegrity
         return buildString {
-            appendLine("REPAIR SESSION AUDIT REPORT ($EXPORT_POLICY_LOCAL_ONLY)")
-            appendLine("========================================================================")
-            appendLine("Report ID: ${ov.reportId}")
-            appendLine("Session ID: ${ov.sessionId} | Status: ${ov.sessionStatus.name}")
-            appendLine("Generated: ${SessionFormatters.formatTimestamp(ov.generatedAtEpochMillis)} | Exported: ${SessionFormatters.formatTimestamp(exportedAtEpochMillis)}")
-            appendLine("Device: ${ov.deviceManufacturer ?: "Unknown"} ${ov.deviceModel ?: ""} | OS: ${ov.androidVersion ?: "Unknown"} (API ${ov.apiLevel ?: "?"}) | App: ${ov.appVersion ?: "Unknown"}")
-            appendLine("Created: ${SessionFormatters.formatTimestamp(ov.createdAtEpochMillis)} | Started: ${SessionFormatters.formatTimestamp(ov.startedAtEpochMillis)}")
-            appendLine("Ended: ${SessionFormatters.formatTimestamp(ov.endedAtEpochMillis)} | Duration: ${ov.durationMillis?.let { StandbyFormatters.formatDuration(it) } ?: "Ongoing / Not Ended"}")
-            appendLine("File Scope Coverage: ${ov.fileScopeCoverage.name} (${ov.overallMonitoringCoverageLabel})")
-            appendLine("Coverage Summary: ${ov.overallMonitoringCoverageDetail}")
-            if (ov.hasPartialBaselineWarning && !ov.partialBaselineWarning.isNullOrBlank()) {
-                appendLine("WARNING - PARTIAL BASELINE: ${ov.partialBaselineWarning}")
+            appendLine("REPAIR AUDIT - YOUR REPAIR REPORT")
+            appendLine("Made: ${SessionFormatters.formatTimestamp(overview.generatedAtEpochMillis)}")
+            appendLine("Saved: ${SessionFormatters.formatTimestamp(exportedAtEpochMillis)}")
+            appendLine("Repair check: ${friendlyStatus(overview.sessionStatus.name)}")
+            appendLine("Phone: ${listOfNotNull(overview.deviceManufacturer, overview.deviceModel).joinToString(" ").ifBlank { "Not known" }}")
+            appendLine("Started: ${SessionFormatters.formatTimestamp(overview.startedAtEpochMillis)}")
+            appendLine("Finished: ${SessionFormatters.formatTimestamp(overview.endedAtEpochMillis)}")
+            appendLine(if (overview.fileScopeCoverage == com.alpha.repairaudit.core.model.ReportCoverage.COMPLETE_SELECTED_SCOPE)
+                "All selected files could be checked." else "Some selected files could not be checked.")
+            appendLine()
+            appendLine("APPS OPENED")
+            if (document.appActivity.events.isEmpty()) appendLine("No app activity was recorded.")
+            document.appActivity.events.forEach {
+                val name = if (it.isScreenOrKeyguard) "Phone" else friendlyAppName(it.appLabel, it.packageName)
+                appendLine("- $name: ${activityName(it.eventType)} at ${SessionFormatters.formatTimestamp(it.eventAtEpochMillis)}")
             }
             appendLine()
-            appendLine("EVIDENCE CLASSIFICATIONS")
-            appendLine("  OBSERVED: ${document.evidenceSummary.observedCount} | INFERRED (NOT CONFIRMED): ${document.evidenceSummary.inferredCount} | UNAVAILABLE: ${document.evidenceSummary.unavailableCount}")
-            appendLine("  Note: INFERRED findings are derived from comparisons/heuristics and are NOT confirmed events.")
-            appendLine()
-            appendLine("APP ACTIVITY (${aa.totalEvents} events: ${aa.appLifecycleEventCount} app, ${aa.screenKeyguardEventCount} screen/keyguard)")
-            aa.unavailableReason?.let { appendLine("  Unavailable Notice: $it") }
-            aa.events.forEach { ev ->
-                appendLine("  - [${ev.classification.name}] ${ev.appLabel} (${ev.packageName}) | ${ev.eventTypeLabel} @ ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)} (${ev.eventAtEpochMillis})")
+            appendLine("APPS ADDED, REMOVED OR UPDATED")
+            if (document.packageChanges.isEmpty()) appendLine("No app changes were recorded.")
+            document.packageChanges.forEach {
+                val action = when (it.type) {
+                    com.alpha.repairaudit.core.model.PackageChangeType.APP_INSTALLED -> "App added"
+                    com.alpha.repairaudit.core.model.PackageChangeType.APP_UNINSTALLED -> "App removed"
+                    com.alpha.repairaudit.core.model.PackageChangeType.APP_UPDATED -> "App updated"
+                    com.alpha.repairaudit.core.model.PackageChangeType.APP_COMPONENTS_CHANGED -> "App settings changed"
+                }
+                appendLine("- ${friendlyAppName((it.after ?: it.before)?.appLabel, it.packageName)}: $action")
+                appendLine("  ${it.eventAtEpochMillis?.let { time -> SessionFormatters.formatTimestamp(time) } ?: "Exact time not known"}")
             }
             appendLine()
-            appendLine("PACKAGE CHANGES")
-            appendLine(PACKAGE_LIMITATIONS)
-            document.packageSnapshots.forEach { appendLine("  Inventory ${it.phase}: ${it.inventory.visibility} at ${it.capturedAtEpochMillis}; ${it.inventory.packages.size} visible packages") }
-            if (document.packageSnapshots.isEmpty()) appendLine("  Inventory status: UNAVAILABLE (no snapshots)")
-            document.packageChanges.forEach { e ->
-                val app = e.after ?: e.before
-                appendLine("  [${e.classification}] ${e.type} | ${app?.appLabel ?: "label unavailable"} (${e.packageName}) | version ${e.before?.versionName ?: "unknown"}/${e.before?.versionCode ?: "unknown"} -> ${e.after?.versionName ?: "unknown"}/${e.after?.versionCode ?: "unknown"} | event time ${e.eventAtEpochMillis ?: "UNKNOWN"} | collected ${e.collectedAtEpochMillis}")
-            }
-            appendLine("FILE INTEGRITY (${fi.comparisonStatusLabel})")
-            fi.baselineScan?.let { appendLine("  Baseline Scan: ${it.scanId} [${it.status.name}, completeScope=${it.isCompleteSelectedScope}, items=${it.itemCount}, hashed=${it.hashedCount}]") }
-            fi.comparisonScan?.let { appendLine("  Comparison Scan: ${it.scanId} (${it.type.name}) [${it.status.name}, completeScope=${it.isCompleteSelectedScope}, items=${it.itemCount}, hashed=${it.hashedCount}]") }
-            fi.cancelledOrFailedScanWarnings.forEach { appendLine("  Scan Warning: $it") }
-            appendFileCategory("Added Files (Inferred - Not Confirmed)", fi.addedFiles)
-            appendFileCategory("Removed Files (Inferred - Not Confirmed)", fi.removedFiles)
-            appendFileCategory("Modified Files", fi.modifiedFiles)
-            appendFileCategory("Likely Renamed / Moved Files (Inferred - Not Confirmed)", fi.likelyRenamedOrMovedFiles)
-            appendFileCategory("Duplicate Files by SHA-256 (Inferred)", fi.duplicateFiles)
-            appendFileCategory("Unavailable / Unreadable Files (Unavailable)", fi.unavailableFiles)
+            appendLine("FILE CHANGES")
+            appendLine("Possible changes were found by comparing your files before and after repair.")
+            appendFileCategory("New files", files.addedFiles)
+            appendFileCategory("Files not found", files.removedFiles)
+            appendFileCategory("Changed files", files.modifiedFiles)
+            appendFileCategory("Possibly moved or renamed", files.likelyRenamedOrMovedFiles)
+            appendFileCategory("Matching copies", files.duplicateFiles)
+            appendFileCategory("Files that could not be checked", files.unavailableFiles)
             appendLine()
-            appendLine("MONITORING COVERAGE")
-            appendLine("USB_STATE is experimental and may be unavailable on this Android/OEM build. MTP/PTP modes are not proof that files were copied.")
-            mc.usbObservations.forEach { u ->
-                appendLine("  USB [${u.classification}] ${u.connectionState} | source=${u.modeSource} | configured=${u.configured ?: "UNKNOWN"} | MTP mode=${u.mtpEnabled ?: "UNKNOWN"} | PTP mode=${u.ptpEnabled ?: "UNKNOWN"} | ADB=${u.adbEnabled ?: "UNKNOWN"} | mode capability=${u.modeCapability} | event time=${u.eventAtEpochMillis ?: "UNKNOWN"} | collected=${u.collectedAtEpochMillis}")
-                u.details?.let { appendLine("    $it") }
+            appendLine("CABLE CONNECTIONS")
+            if (document.monitoringCoverage.usbObservations.isEmpty()) appendLine("No cable connections were recorded.")
+            document.monitoringCoverage.usbObservations.forEach {
+                val message = usbMessage(it.connectionState, it.mtpEnabled, it.ptpEnabled)
+                appendLine("- ${SessionFormatters.formatTimestamp(it.eventAtEpochMillis ?: it.collectedAtEpochMillis)}: ${message.title}. ${message.description}")
             }
-            mc.collectors.forEach { c ->
-                appendLine("  - Collector ${c.collector.displayName()}: worked=${c.worked} status=${c.status?.name ?: "NO_SIGNAL"}")
+            appendLine()
+            appendLine("WHAT COULD BE CHECKED")
+            document.monitoringCoverage.collectors.forEach {
+                appendLine("- ${it.collector.displayName()}: ${it.status?.let { status -> friendlyStatus(status.name) } ?: "Not checked"}")
             }
-            mc.permissions.forEach { p ->
-                appendLine("  - Permission ${p.capability.name}${p.targetName?.let { " ($it)" } ?: ""}: ${p.status.name}")
+            document.monitoringCoverage.permissions.forEach {
+                val name = it.targetName?.let(::friendlyLocation) ?: capabilityName(it.capability)
+                appendLine("- $name: ${friendlyStatus(it.status.name)}")
             }
-            mc.scans.forEach { s ->
-                appendLine("  - Scan ${s.scanId} (${s.type.name}): ${s.status.name}, completeScope=${s.isCompleteSelectedScope}, items=${s.itemCount}, hashed=${s.hashedCount}")
-                s.targetOutcomes.forEach { target ->
-                    appendLine("    * Target ${target.targetName}: enumeration=${target.status.name}, access=${target.accessCoverage.name}${target.details?.let { " ($it)" } ?: ""}")
+            document.monitoringCoverage.scans.forEach {
+                appendLine("- ${it.type.displayName()}: ${friendlyStatus(it.status.name)}, ${it.itemCount} files")
+                it.targetOutcomes.forEach { target ->
+                    appendLine("  ${friendlyLocation(target.targetName)}: ${friendlyStatus(target.status.name)}")
                 }
             }
-            mc.gaps.forEach { g ->
-                appendLine("  - Gap ${g.id} [${g.collector.name} / ${g.reason.name} / ${g.recoveryState.name}]: ${g.unobservableStatement}")
+            document.monitoringCoverage.gaps.forEach {
+                appendLine("- ${it.reason.displayName()}; noticed ${SessionFormatters.formatTimestamp(it.detectedAtEpochMillis)}. Some activity was not recorded.")
             }
             appendLine()
-            appendLine("LIMITATIONS & UNOBSERVABLE ACTIVITY")
-            lim.entries.forEach { entry ->
-                appendLine("  - [${entry.category}] ${entry.title}: ${entry.description}")
-            }
+            appendLine("WHAT MAY BE MISSING")
+            readableReportLimitations(document).forEach { appendLine("- $it") }
         }
     }
 
@@ -318,7 +313,7 @@ object AuditReportSerializer {
         val text = toPlainTextReport(document, exportedAtEpochMillis)
         val containsNonAscii = text.any { it.code > 127 }
         val disclosedText = if (containsNonAscii) {
-            "PDF UNICODE REPRESENTATION: Non-ASCII characters are shown as \\uXXXX code units.\n$text"
+            "Some names cannot be shown fully in this saved copy. Open the report in the app to read the original names.\n$text"
         } else {
             text
         }
@@ -389,15 +384,12 @@ object AuditReportSerializer {
     private fun StringBuilder.appendFileCategory(title: String, items: List<ReportFileItemEntry>) {
         appendLine("  $title: ${items.size}")
         items.forEach { item ->
-            val locationText = if (!item.secondaryLocation.isNullOrBlank()) {
-                "${item.secondaryLocation} -> ${item.location}"
-            } else {
-                item.location
-            }
-            appendLine(
-                "    * [${item.classification.name}] ${item.displayName} @ $locationText " +
-                    "(modified=${item.modifiedAtEpochMillis ?: "n/a"}, scanned=${item.scannedAtEpochMillis ?: "n/a"})"
-            )
+            val folder = friendlyLocation(item.location)
+            val movedFrom = item.secondaryLocation?.let { " (previously in ${friendlyLocation(it)})" }.orEmpty()
+            appendLine("    - ${friendlyFileName(item.displayName)} in $folder$movedFrom")
+            appendLine("      ${findingDescription(item.changeType)}")
+            appendLine("      Last changed: ${SessionFormatters.formatTimestamp(item.modifiedAtEpochMillis)}")
+            appendLine("      Checked: ${SessionFormatters.formatTimestamp(item.scannedAtEpochMillis)}")
         }
     }
 
@@ -430,8 +422,11 @@ object AuditReportSerializer {
                 '“', '”' -> append('"')
                 '‘', '’' -> append('\'')
                 in ' '..'~' -> append(ch)
-                else -> append("\\u")
-                    .append(ch.code.toString(16).uppercase(Locale.US).padStart(4, '0'))
+                else -> {
+                    val simple = java.text.Normalizer.normalize(ch.toString(), java.text.Normalizer.Form.NFD)
+                        .filter { it in ' '..'~' }
+                    append(simple.ifEmpty { "?" })
+                }
             }
         }
     }

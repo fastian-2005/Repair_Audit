@@ -226,7 +226,8 @@ class SessionDetailViewModelTest {
 
         val state = vm.uiState.value
         assertEquals(SessionDisplayStatus.FAILED, state.presentation?.displayStatus)
-        assertEquals(failed.failureReason, state.presentation?.description)
+        assertEquals("The repair check could not finish. Review access and try again.", state.presentation?.description)
+        assertEquals(failed.failureReason, state.session?.failureReason)
         assertFalse(state.presentation?.canFinishSession == true)
     }
 }

@@ -30,9 +30,9 @@ class RepairSessionFlowServiceTest {
         assertNotNull(h.chains.getBaselineReceipt(requireNotNull((result.command as MonitoringCommandResult.Success).session).id))
     }
 
-    @Test fun rejectedStartDoesNotAttemptReceipt() = runBlocking {
+    @Test fun emptySourceSelectionIsRejectedWithoutAttemptingReceipt() = runBlocking {
         val h = Harness()
-        val result = h.flow().start(StartRepairSessionRequest(Fixtures.watchedApps, emptyList(), null))
+        val result = h.flow().start(StartRepairSessionRequest(emptyList(), emptyList(), null))
         assertTrue(result.command is MonitoringCommandResult.Rejected)
         assertNull(result.baselineReceiptIssued)
         assertNull(result.receiptMessage)
@@ -112,18 +112,18 @@ class RepairSessionFlowServiceTest {
         expectFailure<CancellationException> { h.flow(completion).complete(session.id) }
     }
 
-    @Test fun fakeFlowMirrorsReceiptRejectionAndCompletion() = runBlocking {
+    @Test fun fakeFlowSupportsAppsOnlyReceiptAndCompletion() = runBlocking {
         val graph = FakeDependencyGraph.create { Fixtures.REFERENCE_TIME }
         graph.capabilities.setStatus(CapabilityId.USAGE_ACCESS, CapabilityStatus.GRANTED)
         TARGETS.forEach { graph.capabilities.setStatus(CapabilityId.SAF_FOLDER_ACCESS, CapabilityStatus.GRANTED, it.id) }
         val flow = graph.sessionFlow
-        val rejected = flow.start(StartRepairSessionRequest(Fixtures.watchedApps, emptyList(), null))
-        assertNull(rejected.baselineReceiptIssued)
-        val started = flow.start(request())
-        assertEquals(true, started.baselineReceiptIssued)
-        val session = requireNotNull((started.command as MonitoringCommandResult.Success).session)
-        flow.end(session.id)
-        assertTrue(flow.complete(session.id) is CompleteFlowResult.Completed)
+        val appsOnly = flow.start(StartRepairSessionRequest(Fixtures.watchedApps, emptyList(), null))
+        assertTrue(appsOnly.command is MonitoringCommandResult.Success)
+        assertEquals(true, appsOnly.baselineReceiptIssued)
+        val appsOnlySession = requireNotNull((appsOnly.command as MonitoringCommandResult.Success).session)
+        assertTrue(appsOnlySession.configuration.scanTargets.isEmpty())
+        flow.end(appsOnlySession.id)
+        assertTrue(flow.complete(appsOnlySession.id) is CompleteFlowResult.Completed)
     }
 
     private class Scheduler : StandbyScheduler {

@@ -16,20 +16,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.alpha.repairaudit.core.model.*
 import com.alpha.repairaudit.monitoring.background.MonitoringServices
 import com.alpha.repairaudit.monitoring.usb.UsbStateReceiver
 import com.alpha.repairaudit.platform.device.AndroidDeviceInfoSource
+import com.alpha.repairaudit.ui.components.*
+import com.alpha.repairaudit.ui.sessions.SessionFormatters
+import com.alpha.repairaudit.ui.sessions.SessionFormatters.displayName
+import com.alpha.repairaudit.ui.standby.StandbyFormatters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -50,147 +48,122 @@ class DiagnosticsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         services = MonitoringServices.get(applicationContext)
-        setContent {
-            MaterialTheme {
-                DiagnosticsScreen()
-            }
-        }
+        setContent { MaterialTheme { ChecksScreen() } }
     }
 
-    override fun onStart() {
-        super.onStart()
-        usbReceiver.register(this)
-    }
-
-    override fun onStop() {
-        usbReceiver.unregister(this)
-        super.onStop()
-    }
+    override fun onStart() { super.onStart(); usbReceiver.register(this) }
+    override fun onStop() { usbReceiver.unregister(this); super.onStop() }
 
     @Composable
-    private fun DiagnosticsScreen() {
-        val modeState by remember { services.operatingMode.observeModeState() }.collectAsState(initial = null)
-        val standbyEnabled by remember { services.operatingMode.observeStandbyEnabled() }.collectAsState(initial = null)
+    private fun ChecksScreen() {
+        val mode by remember { services.operatingMode.observeModeState() }.collectAsState(initial = null)
+        val enabled by remember { services.operatingMode.observeStandbyEnabled() }.collectAsState(initial = null)
         val interval by remember { services.standbySettings.observeIntervalMinutes() }.collectAsState(initial = null)
         val runs by remember { services.standbyRuns.observeRuns(50) }.collectAsState(initial = emptyList())
         val gaps by remember { services.evidence.observeMonitoringGaps(RecordScope.Standby) }
             .collectAsState(initial = emptyList())
         val actions = rememberCoroutineScope()
-        var capabilityResults by remember { mutableStateOf<List<CapabilityResult>>(emptyList()) }
-        var commandResult by remember { mutableStateOf<String?>(null) }
-
+        var results by remember { mutableStateOf<List<CapabilityResult>>(emptyList()) }
+        var message by remember { mutableStateOf<String?>(null) }
+        fun change(block: suspend () -> String) {
+            actions.launch {
+                try { message = block() }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { message = friendlyErrorMessage() }
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text("Mode", style = MaterialTheme.typography.titleLarge)
-            Text(modeState?.toString() ?: "Loading mode")
-            Text("Standby enabled: ${standbyEnabled?.toString() ?: "loading"}")
-            Text("Interval minutes: ${interval?.toString() ?: "loading"}")
-            Button(onClick = {
-                actions.launch { commandResult = services.controller.startLightweightStandby().toString() }
-            }) { Text("Start standby") }
-            Button(onClick = {
-                actions.launch { commandResult = services.controller.stopLightweightStandby().toString() }
-            }) { Text("Stop standby") }
+            Text("Phone checks", style = MaterialTheme.typography.titleLarge)
+            Text(mode?.let { friendlyStatus(it.mode.name) } ?: "Loading checks")
+            Text("Background checks: ${enabled?.let { if (it) "On" else "Off" } ?: "Loading"}")
+            Text(interval?.let { "Check about every $it minutes. Your phone may delay checks." } ?: "Loading check times")
+            Button(onClick = { change { commandMessage(services.controller.startLightweightStandby()) } }) {
+                Text("Start background checks")
+            }
+            Button(onClick = { change { commandMessage(services.controller.stopLightweightStandby()) } }) {
+                Text("Stop background checks")
+            }
             listOf(15L, 30L, 60L).forEach { minutes ->
-                Button(onClick = {
-                    actions.launch {
-                        services.standbySettings.setIntervalMinutes(minutes)
-                        if (services.operatingMode.getModeState().mode == OperatingMode.LIGHTWEIGHT_STANDBY)
-                            commandResult = services.controller.startLightweightStandby().toString()
-                    }
-                }) { Text("$minutes minutes") }
+                Button(onClick = { change {
+                    services.standbySettings.setIntervalMinutes(minutes)
+                    if (services.operatingMode.getModeState().mode == OperatingMode.LIGHTWEIGHT_STANDBY)
+                        commandMessage(services.controller.startLightweightStandby())
+                    else "Check time saved."
+                } }) { Text("About every $minutes minutes") }
             }
-            Button(onClick = { openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) }) {
-                Text("Open Usage Access settings")
-            }
-            Button(onClick = { openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }) {
-                Text("Open battery optimization settings")
-            }
-            commandResult?.let { Text(it) }
-
-            Text("Capabilities", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = {
-                actions.launch {
-                    capabilityResults = services.capabilities.checkAll(CapabilityId.entries.map { CapabilityRequest(it) })
-                }
-            }) { Text("Check capabilities") }
-            capabilityResults.forEach { result ->
-                Text("${result.capability}: ${result.status} — ${result.details}")
-            }
-
-            Text("Standby measurements", style = MaterialTheme.typography.titleLarge)
-            Text("CPU and memory are process-wide samples; memory is not a true peak.")
-            Text(summarize(runs).toString())
+            Button(onClick = { openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) }) { Text("Allow app activity checks") }
+            Button(onClick = { openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }) { Text("Open battery settings") }
+            message?.let { Text(it) }
+            Text("What the app can check", style = MaterialTheme.typography.titleLarge)
+            Button(onClick = { change {
+                results = services.capabilities.checkAll(CapabilityId.entries.map { CapabilityRequest(it) })
+                "Access checked."
+            } }) { Text("Check access") }
+            results.forEach { Text("${capabilityName(it.capability)}: ${friendlyStatus(it.status.name)}") }
+            Text("Recent checks", style = MaterialTheme.typography.titleLarge)
+            Text(runSummary(runs))
             runs.forEach { Text(runLine(it)) }
-            Text("Standby gaps: ${gaps.size}")
-            gaps.groupingBy { it.reason }.eachCount().forEach { (reason, count) ->
-                Text("$reason: $count")
-            }
-
-            Text("USB mode flags only; this does not show whether any file was copied",
-                style = MaterialTheme.typography.titleLarge)
+            Text("Missed checks: ${gaps.size}")
+            gaps.groupingBy { it.reason }.eachCount().forEach { (reason, count) -> Text("${reason.displayName()}: $count") }
+            Text("Cable connections", style = MaterialTheme.typography.titleLarge)
+            Text("File sharing may be available through a cable. This does not tell us whether any files were copied.")
             Button(onClick = { usbLog.clear() }) { Text("Clear") }
             usbLog.forEach { Text(usbLine(it)) }
-
-            Button(onClick = {
-                actions.launch {
-                    val reportRuns = runs.toList()
-                    val reportGaps = gaps.toList()
-                    val reportUsb = usbLog.toList()
-                    val reportInterval = services.standbySettings.getIntervalMinutes()
-                    copyReport(reportRuns, reportGaps, reportUsb, reportInterval)
-                }
-            }) { Text("Copy report") }
+            Button(onClick = { change {
+                copyReport(runs.toList(), gaps.toList(), usbLog.toList(), services.standbySettings.getIntervalMinutes())
+                "Report copied."
+            } }) { Text("Copy report") }
         }
     }
 
-    private fun openSettings(action: String) {
-        startActivity(Intent(action))
+    private fun commandMessage(result: MonitoringCommandResult): String = when (result) {
+        is MonitoringCommandResult.Success -> "Checks updated."
+        is MonitoringCommandResult.Rejected -> "Checks could not be changed. Finish any repair check and review access, then try again."
     }
 
-    private fun copyReport(
-        runs: List<StandbyRun>,
-        gaps: List<MonitoringGap>,
-        observations: List<UsbConnectionObservation>,
-        intervalMinutes: Long
-    ) {
+    private fun openSettings(action: String) { startActivity(Intent(action)) }
+
+    private fun copyReport(runs: List<StandbyRun>, gaps: List<MonitoringGap>,
+                           observations: List<UsbConnectionObservation>, intervalMinutes: Long) {
         val device = AndroidDeviceInfoSource(applicationContext).read()
         val battery = requireNotNull(getSystemService(BatteryManager::class.java))
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
         val report = buildString {
-            appendLine("Repair Audit diagnostics")
-            appendLine("Manufacturer: ${device.manufacturer}")
-            appendLine("Model: ${device.model}")
-            appendLine("Android: ${device.androidRelease}; SDK: ${device.sdkInt}")
-            appendLine("App version: ${device.appVersionName}")
-            appendLine("Interval minutes: $intervalMinutes")
-            appendLine("Battery percent: ${battery?.toString() ?: "unknown"}")
-            appendLine("Generated at epoch millis: ${System.currentTimeMillis()}")
-            appendLine()
-            appendLine(summarize(runs).toString())
-            appendLine(runsToCsv(runs))
-            appendLine()
-            appendLine("Standby gaps: ${gaps.size}")
-            gaps.forEach { appendLine(it.toString()) }
-            appendLine()
-            appendLine("USB mode flags only; this does not show whether any file was copied")
+            appendLine("Repair Audit - phone checks")
+            appendLine("Phone: ${device.manufacturer} ${device.model}")
+            appendLine("Background checks: about every $intervalMinutes minutes")
+            appendLine("Battery: ${battery?.let { "$it%" } ?: "Not known"}")
+            appendLine("Made: ${SessionFormatters.formatTimestamp(System.currentTimeMillis())}")
+            appendLine(runSummary(runs))
+            runs.forEach { appendLine(runLine(it)) }
+            appendLine("Missed checks: ${gaps.size}")
+            gaps.forEach {
+                appendLine("${it.reason.displayName()} - noticed ${SessionFormatters.formatTimestamp(it.detectedAtEpochMillis)}")
+            }
+            appendLine("Cable connections do not confirm that files were copied.")
             observations.forEach { appendLine(usbLine(it)) }
         }
         requireNotNull(getSystemService(ClipboardManager::class.java))
-            .setPrimaryClip(ClipData.newPlainText("Repair Audit diagnostics", report))
+            .setPrimaryClip(ClipData.newPlainText("Repair Audit - phone checks", report))
+    }
+
+    private fun runSummary(runs: List<StandbyRun>): String {
+        val summary = summarize(runs)
+        return "${summary.totalRuns} recent checks; ${summary.totalEventsCollected} activity records. " +
+            "Finished: ${runs.count { it.outcome == StandbyRunOutcome.COMPLETED }}; " +
+            "need access: ${runs.count { it.outcome == StandbyRunOutcome.PERMISSION_MISSING }}; " +
+            "could not finish: ${runs.count { it.outcome == StandbyRunOutcome.FAILED }}; " +
+            "not run: ${runs.count { it.outcome == StandbyRunOutcome.SKIPPED }}."
     }
 
     private fun runLine(run: StandbyRun): String =
-        "start=${run.startedAtEpochMillis}, outcome=${run.outcome}, " +
-            "delayMs=${run.delayMillis?.toString() ?: "unknown"}, " +
-            "durationMs=${run.endedAtEpochMillis - run.startedAtEpochMillis}, " +
-            "cpuMs=${run.cpuTimeMillis?.toString() ?: "unknown"}, " +
-            "memoryBytes=${run.peakMemoryBytes?.toString() ?: "unknown"}, " +
-            "events=${run.eventsCollected}, details=${run.details?.toString() ?: "none"}"
+        "${SessionFormatters.formatTimestamp(run.startedAtEpochMillis)} - ${friendlyStatus(run.outcome.name)}; " +
+            "took ${StandbyFormatters.formatDuration(run.endedAtEpochMillis - run.startedAtEpochMillis)}; " +
+            "late by ${run.delayMillis?.let { StandbyFormatters.formatDuration(it) } ?: "not known"}; " +
+            "${run.eventsCollected} activity records."
 
-    private fun usbLine(observation: UsbConnectionObservation): String =
-        "receivedAt=${observation.collectedAtEpochMillis}, state=${observation.connectionState}, " +
-            "connected=${observation.usbPowerPresent?.toString() ?: "unknown"}, " +
-            "configured=${observation.configured?.toString() ?: "unknown"}, " +
-            "mtp=${observation.mtpEnabled?.toString() ?: "unknown"}, " +
-            "ptp=${observation.ptpEnabled?.toString() ?: "unknown"}, details=${observation.details}"
+    private fun usbLine(observation: UsbConnectionObservation): String {
+        val message = usbMessage(observation.connectionState, observation.mtpEnabled, observation.ptpEnabled)
+        return "${SessionFormatters.formatTimestamp(observation.collectedAtEpochMillis)} - ${message.title}. ${message.description}"
+    }
 }

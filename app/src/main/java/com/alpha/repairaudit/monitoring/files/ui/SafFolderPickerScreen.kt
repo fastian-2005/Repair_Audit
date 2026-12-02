@@ -333,7 +333,7 @@ fun FolderItemCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = target.displayName,
+                        text = com.alpha.repairaudit.ui.components.friendlyLocation(target.displayName),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -358,7 +358,7 @@ fun FolderItemCard(
                     if (isIssue) {
                         TextButton(onClick = onReGrantClick) {
                             Text(
-                                text = "Re-grant",
+                                text = "Allow access",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
@@ -369,7 +369,7 @@ fun FolderItemCard(
                             enabled = !isEnumerating
                         ) {
                             Text(
-                                text = if (isEnumerating) "Scanning..." else "Check folder",
+                                text = if (isEnumerating) "Checking..." else "Check folder",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )

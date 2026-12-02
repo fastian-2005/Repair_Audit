@@ -48,7 +48,13 @@ class MediaStoreAccessManager(
         afterId: String?,
         upperBoundId: String
     ) -> MediaStoreQueryResult)? = null,
-    private val mediaStoreConsistencyToken: (() -> String?)? = null
+    private val mediaStoreConsistencyToken: (() -> String?)? = null,
+    /**
+     * Maximum enumeration passes for one category when the MediaStore version/generation moves
+     * during a pass. Later passes re-enumerate the whole category and reuse hashes computed earlier
+     * in the same call only for items whose id, URI, size and modification time are unchanged.
+     */
+    private val maxConsistencyAttempts: Int = 3
 ) {
 
     /**
@@ -186,7 +192,56 @@ class MediaStoreAccessManager(
         priorHashProvider: ((MediaStoreItem) -> ReusedHashInfo?)? = null,
         onProgress: ((hashedCount: Int, totalCount: Int) -> Unit)? = null,
         pageSize: Int = 250,
-        onItemProcessed: ((index: Int, item: MediaStoreItem) -> Unit)? = null
+        onItemProcessed: ((index: Int, item: MediaStoreItem) -> Unit)? = null,
+        onRescanStarted: (() -> Unit)? = null
+    ): MediaStoreScanResult {
+        val attempts = maxConsistencyAttempts.coerceAtLeast(1)
+        var inRunHashes: Map<String, InRunHash> = emptyMap()
+        var attempt = 1
+        while (true) {
+            val result = scanCategoryPass(
+                category, limit, priorHashProvider, onProgress, pageSize, onItemProcessed, inRunHashes
+            )
+            if (SNAPSHOT_CHANGED_ERROR !in result.errors || attempt >= attempts) {
+                if (attempt > 1 && SNAPSHOT_CHANGED_ERROR in result.errors) {
+                    return result.copy(
+                        errors = result.errors +
+                            "MediaStore kept changing during $attempt enumeration passes; the inventory is PARTIAL."
+                    )
+                }
+                return result
+            }
+            // The snapshot moved: enumerate again, reusing this call's hashes for unchanged items.
+            inRunHashes = result.items.asSequence()
+                .filter { it.hashStatus == FileHashStatus.SUCCESS && it.sha256 != null }
+                .mapNotNull { item ->
+                    val id = item.mediaId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val size = item.sizeBytes ?: return@mapNotNull null
+                    val modified = item.dateModifiedEpochMillis ?: return@mapNotNull null
+                    id to InRunHash(item.documentUri, size, modified, item.sha256!!)
+                }
+                .toMap()
+            attempt++
+            currentCoroutineContext().ensureActive()
+            onRescanStarted?.invoke()
+        }
+    }
+
+    private data class InRunHash(
+        val documentUri: String,
+        val sizeBytes: Long,
+        val modifiedAtEpochMillis: Long,
+        val sha256: String
+    )
+
+    private suspend fun scanCategoryPass(
+        category: MediaCategory,
+        limit: Int,
+        priorHashProvider: ((MediaStoreItem) -> ReusedHashInfo?)?,
+        onProgress: ((hashedCount: Int, totalCount: Int) -> Unit)?,
+        pageSize: Int,
+        onItemProcessed: ((index: Int, item: MediaStoreItem) -> Unit)?,
+        inRunHashes: Map<String, InRunHash>
     ): MediaStoreScanResult = withContext(ioDispatcher) {
         currentCoroutineContext().ensureActive()
 
@@ -328,11 +383,16 @@ class MediaStoreAccessManager(
                 val uriStr = item.documentUri
                 val parsedUri = parseUri(uriStr)
 
-                val reusedHash = priorHashProvider?.invoke(item)
-                val hashResult = if (reusedHash != null) {
+                val inRunHash = item.mediaId?.let { inRunHashes[it] }?.takeIf { cached ->
+                    cached.documentUri == uriStr &&
+                        cached.sizeBytes == item.sizeBytes &&
+                        cached.modifiedAtEpochMillis == item.dateModifiedEpochMillis
+                }
+                val reusedSha256 = inRunHash?.sha256 ?: priorHashProvider?.invoke(item)?.sha256
+                val hashResult = if (reusedSha256 != null) {
                     FileHashResult(
                         documentUri = uriStr,
-                        sha256 = reusedHash.sha256,
+                        sha256 = reusedSha256,
                         hashStatus = FileHashStatus.SUCCESS,
                         accessStatus = FileAccessStatus.READABLE,
                         bytesRead = item.sizeBytes ?: 0L,
@@ -438,7 +498,7 @@ class MediaStoreAccessManager(
                     enumerationComplete = false
                 }
                 consistencyTokenBefore != consistencyTokenAfter -> {
-                    errors += "MediaStore version or generation changed during enumeration; this result is not a consistent snapshot."
+                    errors += SNAPSHOT_CHANGED_ERROR
                     enumerationComplete = false
                 }
             }
@@ -468,6 +528,9 @@ class MediaStoreAccessManager(
     }
 
     companion object {
+        internal const val SNAPSHOT_CHANGED_ERROR =
+            "MediaStore version or generation changed during enumeration; this result is not a consistent snapshot."
+
         fun getRequiredPermissionsForCategory(category: MediaCategory, sdkVersion: Int): List<String> {
             return when {
                 sdkVersion >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {

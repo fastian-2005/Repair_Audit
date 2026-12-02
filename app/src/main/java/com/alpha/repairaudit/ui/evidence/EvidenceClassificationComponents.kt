@@ -41,21 +41,21 @@ data class EvidenceClassificationPresentation(
 
 fun EvidenceClassification.presentation(): EvidenceClassificationPresentation = when (this) {
     EvidenceClassification.OBSERVED -> EvidenceClassificationPresentation(
-        label = "Observed",
-        shortLabel = "Observed",
-        caveatText = "Directly captured from an Android API, provider query, or file read at the recorded timestamp.",
+        label = "Recorded",
+        shortLabel = "Recorded",
+        caveatText = "Recorded by the app at the time shown.",
         icon = Icons.Default.Visibility
     )
     EvidenceClassification.INFERRED -> EvidenceClassificationPresentation(
-        label = "Inferred (Not Confirmed)",
-        shortLabel = "Inferred",
-        caveatText = "Derived by comparing baseline and follow-up scans or heuristics. Does not prove who acted, exact change time, or confirmed file identity.",
+        label = "Possible change",
+        shortLabel = "Possible change",
+        caveatText = "Found by comparing checks. This does not show who made a change or exactly when.",
         icon = Icons.AutoMirrored.Filled.CompareArrows
     )
     EvidenceClassification.UNAVAILABLE -> EvidenceClassificationPresentation(
-        label = "Unavailable",
-        shortLabel = "Unavailable",
-        caveatText = "Could not be observed or verified due to revoked access, provider failure, or monitoring gap. Never fabricated or assumed deleted.",
+        label = "Could not check",
+        shortLabel = "Could not check",
+        caveatText = "The app could not check this. Missing access does not mean a file was deleted.",
         icon = Icons.Default.WarningAmber
     )
 }

@@ -189,7 +189,9 @@ class MediaStoreAccessManagerTest {
                     }
                     MediaStoreQueryResult(page)
                 },
-                mediaStoreConsistencyToken = { token }
+                mediaStoreConsistencyToken = { token },
+                // Single pass: a snapshot that moved during the pass is never complete.
+                maxConsistencyAttempts = 1
             )
             return manager.scanCategoryWithHashes(MediaCategory.IMAGES, limit = 100, pageSize = 2)
         }
@@ -203,6 +205,105 @@ class MediaStoreAccessManagerTest {
         assertFalse(deletionResult.isEnumerationComplete)
         assertFalse(deletionResult.isComplete)
         assertTrue(deletionResult.errors.any { it.contains("generation changed") })
+    }
+
+    private fun recheckItem(id: Int, modified: Long = 1700000000000L) = MediaStoreItem(
+        documentUri = "content://media/external/images/media/$id",
+        mediaId = id.toString(),
+        displayName = "photo_$id.jpg",
+        mimeType = "image/jpeg",
+        sizeBytes = 10L,
+        dateModifiedEpochMillis = modified,
+        category = MediaCategory.IMAGES
+    )
+
+    private fun recheckManager(
+        items: () -> List<MediaStoreItem>,
+        token: () -> String,
+        opened: MutableList<String>,
+        onPageQueried: () -> Unit = {}
+    ) = MediaStoreAccessManager(
+        checkPermission = { it == Manifest.permission.READ_MEDIA_IMAGES },
+        queryCategory = { _, _ -> MediaStoreQueryResult(emptyList()) },
+        fileHasher = FileAccessAndHasher(openInputStream = { uri ->
+            opened += uri.toString()
+            ByteArrayInputStream(ByteArray(10))
+        }),
+        parseUri = { TestUri(it) },
+        sdkVersionProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+        ioDispatcher = Dispatchers.Unconfined,
+        queryCategoryUpperBound = { _ -> MediaStoreQueryResult(listOf(items().last())) },
+        queryCategoryAfterId = { _, limit, afterId, upperBound ->
+            onPageQueried()
+            val after = afterId?.toLongOrNull() ?: 0L
+            MediaStoreQueryResult(items().filter {
+                val id = it.mediaId!!.toLong()
+                id > after && id <= upperBound.toLong()
+            }.take(limit))
+        },
+        mediaStoreConsistencyToken = token
+    )
+
+    @Test
+    fun generationChangeOnce_recheckCompletes_reusingHashesForUnchangedItems() = runBlocking {
+        val items = (1..4).map { recheckItem(it) }.toMutableList()
+        var generation = 1
+        var pageQueries = 0
+        val opened = mutableListOf<String>()
+        var rescans = 0
+        val manager = recheckManager(
+            items = { items },
+            token = { "v1:$generation" },
+            opened = opened,
+            onPageQueried = {
+                pageQueries++
+                if (pageQueries == 2) {
+                    // Another app edits item 2 after the first pass hashed it (first pass only).
+                    items[1] = recheckItem(2, modified = 1700000099000L)
+                    generation++
+                }
+            }
+        )
+
+        val result = manager.scanCategoryWithHashes(
+            MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 2,
+            onRescanStarted = { rescans++ }
+        )
+
+        assertTrue(result.isEnumerationComplete)
+        assertTrue(result.isComplete)
+        assertEquals(1, rescans)
+        assertEquals(4, result.items.size)
+        assertTrue(result.items.all { it.hashStatus == FileHashStatus.SUCCESS })
+        // First pass opens 4 files; the second pass re-opens only the changed item 2.
+        assertEquals(5, opened.size)
+        assertEquals(2, opened.count { it.endsWith("/media/2") })
+    }
+
+    @Test
+    fun generationKeepsChanging_staysPartialAfterBoundedAttempts() = runBlocking {
+        val items = (1..3).map { recheckItem(it) }
+        var generation = 0
+        val opened = mutableListOf<String>()
+        var rescans = 0
+        val manager = recheckManager(
+            items = { items },
+            token = { "v1:${generation++}" },
+            opened = opened
+        )
+
+        val result = manager.scanCategoryWithHashes(
+            MediaCategory.IMAGES, limit = Int.MAX_VALUE, pageSize = 2,
+            onRescanStarted = { rescans++ }
+        )
+
+        assertFalse(result.isEnumerationComplete)
+        assertFalse(result.isComplete)
+        assertEquals(2, rescans)
+        assertTrue(result.errors.any { it.contains("generation changed") })
+        assertTrue(result.errors.any { it.contains("3 enumeration passes") })
+        // Unchanged items are hashed once and reused on later passes.
+        assertEquals(3, opened.size)
     }
 
     @Test

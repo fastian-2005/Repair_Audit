@@ -761,6 +761,12 @@ class FileInventoryEngine(
                 onProgress = { processed, total ->
                     onTargetProgress(processed, total, null, 0, 0)
                 },
+                onRescanStarted = {
+                    // A new consistency pass replaces this target's items from the earlier pass.
+                    partialTargetItems.clear()
+                    targetReusedCount = 0
+                    targetNewlyHashedCount = 0
+                },
                 onItemProcessed = { index, item ->
                     partialTargetItems.add(
                         FileScanItemMapper.mapMediaStoreItem(

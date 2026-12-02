@@ -132,7 +132,7 @@ fun BaselineScanProgressContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
+                    text = com.alpha.repairaudit.ui.components.friendlyErrorMessage(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -394,10 +394,10 @@ private fun ScanProgressSummaryCard(
                     appendLine("Files checked: ${progress.scannedFilesCount} of ${progress.discoveredFilesCount} ($pct%)")
                     appendLine("Could not check: ${progress.failedFilesCount}")
                     if (!progress.currentTargetName.isNullOrBlank()) {
-                        appendLine("Checking folder: ${progress.currentTargetName}")
+                        appendLine("Checking folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(progress.currentTargetName.orEmpty())}")
                     }
                     if (!progress.currentFileName.isNullOrBlank()) {
-                        appendLine("Checking item: ${progress.currentFileName}")
+                        appendLine("Checking item: ${com.alpha.repairaudit.ui.components.friendlyFileName(progress.currentFileName)}")
                     }
                     if (partialConfirmedByOwner) {
                         append("You chose to try again. Some items may still be unchecked.")

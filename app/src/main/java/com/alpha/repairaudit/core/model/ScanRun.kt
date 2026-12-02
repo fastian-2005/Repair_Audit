@@ -52,7 +52,6 @@ data class ScanRun(
 
     init {
         require(id.isNotBlank() && sessionId.isNotBlank())
-        require(targetIds.isNotEmpty()) { "A scan run needs at least one selected target" }
         require(targetIds.all { it.isNotBlank() } && targetIds.distinct().size == targetIds.size)
         require(requestedAtEpochMillis >= 0)
         require(itemCount >= 0 && hashedCount in 0..itemCount)

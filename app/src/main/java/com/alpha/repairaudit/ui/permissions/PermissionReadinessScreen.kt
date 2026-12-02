@@ -389,7 +389,7 @@ private fun ReadinessItemCard(
                     CapabilityId.POST_NOTIFICATIONS -> "Shows repair reminders and alerts."
                     CapabilityId.BATTERY_OPTIMIZATION_EXEMPTION -> "Your phone may pause checks to save battery. Review battery settings if checks are being interrupted."
                     CapabilityId.FOREGROUND_SERVICE_START -> "Continuous checks between repairs are not available."
-                    CapabilityId.BACKGROUND_EXECUTION -> "Background checks run occasionally. Android may delay them."
+                    CapabilityId.BACKGROUND_EXECUTION -> "Background checks run occasionally. Your phone may delay them."
                     CapabilityId.USB_CONNECTION_OBSERVATION -> "Available cable connections may be recorded. A connection does not confirm that files were copied."
                     CapabilityId.EXPERIMENTAL_USB_MODE -> "Your phone does not tell this app which files were copied through a cable."
                     CapabilityId.PACKAGE_LABEL_LOOKUP -> "Your phone may hide some app names."

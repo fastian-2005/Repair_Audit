@@ -514,7 +514,7 @@ private fun FinishAndAuthStepContent(
                     )
                     Text(
                         text = if (hasConfiguredAuth) {
-                            "Owner authentication is already configured."
+                            "Your app PIN is already set."
                         } else {
                             "A PIN helps protect your repair controls and reports when someone else has your unlocked phone."
                         },
@@ -537,9 +537,9 @@ private fun FinishAndAuthStepContent(
         ) {
             Text(
                 if (hasConfiguredAuth) {
-                    "Complete Setup & Verify Lock"
+                    "Finish setup and unlock"
                 } else {
-                    "Set Up Owner Lock & Finish"
+                    "Set an app PIN and finish"
                 }
             )
         }
