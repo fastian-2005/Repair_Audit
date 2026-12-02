@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.alpha.repairaudit.ui.theme.RepairAuditTheme
 
 /**
- * Dedicated screen explaining what Repair Audit CAN monitor within selected and permitted scope.
+ * Dedicated screen explaining what Repair Audit can check in chosen folders and apps.
  */
 @Composable
 fun CanMonitorScreen(
@@ -80,13 +80,13 @@ fun CanMonitorScreen(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "What Repair Audit Can Monitor",
+                        text = "What Repair Audit Can Check",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Evidence collected strictly inside user-selected and Android-permitted scope.",
+                        text = "You choose what to check. Your phone controls what the app can access.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
@@ -142,7 +142,7 @@ fun CanMonitorScreen(
 }
 
 /**
- * Dedicated screen explicitly explaining what Repair Audit CANNOT monitor, including:
+ * Dedicated screen explaining what Repair Audit cannot check, including:
  * - Inaccessible private app files
  * - Unavailable file-open events
  * - Exact USB/MTP transfer identities
@@ -184,13 +184,13 @@ fun CannotMonitorScreen(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "What Repair Audit Cannot Monitor",
+                        text = "What Repair Audit Cannot Check",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                     Text(
-                        text = "Android platform boundaries apply. Understanding these gaps prevents false assumptions.",
+                        text = "Some activity cannot be checked. Read these points before continuing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
                     )
@@ -221,7 +221,7 @@ fun CannotMonitorScreen(
                         onCheckedChange = onAcknowledgedChange
                     )
                     Text(
-                        text = "I understand that private app files, file-open events, and exact USB/MTP transfer file identities cannot be monitored.",
+                        text = "I understand that the app cannot see private app activity, tell if a file was viewed, or confirm which files were copied.",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -289,12 +289,12 @@ fun CapabilityExplanationScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Can Monitor") }
+                text = { Text("Can check") }
             )
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Cannot Monitor") }
+                text = { Text("Cannot check") }
             )
         }
 
@@ -351,20 +351,15 @@ private fun CapabilityDisclosureCard(
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = item.title,
+                    text = com.alpha.repairaudit.ui.components.capabilityCopy(item.id)?.first ?: item.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = item.summary,
+                    text = com.alpha.repairaudit.ui.components.capabilityCopy(item.id)?.second ?: com.alpha.repairaudit.ui.components.consumerCopy(item.summary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = item.technicalReason,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

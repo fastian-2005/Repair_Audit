@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -99,34 +101,17 @@ fun SafFolderPickerContent(
     modifier: Modifier = Modifier,
     onReGrantTarget: (ScanTarget) -> Unit = { onPickFolderClick() }
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Monitored Folders (SAF)") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                actions = {
-                    TextButton(onClick = onRefreshAccess) {
-                        Text(
-                            text = if (uiState.isCheckingAccess) "Checking..." else "Verify Access",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
+    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            TextButton(onClick = onRefreshAccess) { Text("Check access") }
+
             // Explanatory guidance card
             Card(
                 colors = CardDefaults.cardColors(
@@ -140,13 +125,13 @@ fun SafFolderPickerContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Storage Access Framework (SAF)",
+                        text = "Choose your folders",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Browse storage to select folders to monitor. Persisted URI permissions allow access across reboots while the folder and storage provider remain available. Access checks verify the tree root only; individual subfolders and files are verified during scanning.",
+                        text = "Choose a folder, then tap Use this folder. Repeat for each folder you want checked.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -169,13 +154,13 @@ fun SafFolderPickerContent(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Warning: Monitored Folder Access Issue",
+                            text = "Some folders need access",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Text(
-                            text = "One or more monitored folders have revoked permissions, are unavailable (e.g. deleted, moved, or storage disconnected), or failed verification. Re-select the folder using the button below to re-grant access.",
+                            text = "Some folders cannot be checked. Choose them again to allow access, or reconnect the storage.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -191,7 +176,7 @@ fun SafFolderPickerContent(
                     .height(52.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("+ Select Folder to Monitor", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("Choose folder", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
 
             // Notification message banner (success / duplicate / error / enumeration summary)
@@ -220,7 +205,7 @@ fun SafFolderPickerContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = uiState.message,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.message),
                             style = MaterialTheme.typography.bodyMedium,
                             color = contentColor,
                             modifier = Modifier.weight(1f)
@@ -239,13 +224,13 @@ fun SafFolderPickerContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Monitored Folders (${uiState.usableFoldersCount}/${monitoredFolders.size} usable)",
+                    text = "Selected folders (${uiState.usableFoldersCount}/${monitoredFolders.size} ready)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (uiState.isCheckingAccess) {
                     Text(
-                        text = "Verifying...",
+                        text = "Checking access...",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -257,7 +242,7 @@ fun SafFolderPickerContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .heightIn(min = 140.dp, max = 480.dp)
                         .background(
                             color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             shape = RoundedCornerShape(12.dp)
@@ -285,7 +270,7 @@ fun SafFolderPickerContent(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .heightIn(min = 140.dp, max = 480.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(monitoredFolders, key = { it.target.id }) { item ->
@@ -358,7 +343,7 @@ fun FolderItemCard(
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = "SAF",
+                            text = "Folder access",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -384,7 +369,7 @@ fun FolderItemCard(
                             enabled = !isEnumerating
                         ) {
                             Text(
-                                text = if (isEnumerating) "Scanning..." else "Enumerate",
+                                text = if (isEnumerating) "Scanning..." else "Check folder",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )
@@ -412,14 +397,14 @@ fun FolderItemCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "ROOT ACCESSIBLE",
+                                text = "Ready",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
-                            text = "Persisted permission present; root accessible. Descendant access is verified during scanning.",
+                            text = "Files in this folder can be checked.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -435,14 +420,14 @@ fun FolderItemCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "REVOKED",
+                                text = "Access removed",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onError,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
-                            text = status.reason,
+                            text = "Choose this folder again to allow access.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -458,14 +443,14 @@ fun FolderItemCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "UNAVAILABLE",
+                                text = "Not available",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
-                            text = "Persisted permission present; root unavailable — ${status.reason}",
+                            text = "This folder is not available. Check that the storage is connected.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -481,14 +466,14 @@ fun FolderItemCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = "ERROR",
+                                text = "Could not check",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
-                            text = status.message,
+                            text = "Try choosing this folder again.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -508,33 +493,28 @@ fun FolderItemCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Enumerated: ${enumSummary.totalFilesCount} files, ${enumSummary.totalDirectoriesCount} folders (${formatBytes(enumSummary.totalSizeBytes)})",
+                            text = "Checked: ${enumSummary.totalFilesCount} files, ${enumSummary.totalDirectoriesCount} folders (${formatBytes(enumSummary.totalSizeBytes)})",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (monitoredFolder.hashedFilesCount > 0 || monitoredFolder.failedHashFilesCount > 0) {
                             Text(
-                                text = "SHA-256 Hashing: ${monitoredFolder.hashedFilesCount} computed" +
-                                        if (monitoredFolder.failedHashFilesCount > 0) ", ${monitoredFolder.failedHashFilesCount} unreadable/restricted" else "",
+                                text = "Files checked: ${monitoredFolder.hashedFilesCount}" +
+                                        if (monitoredFolder.failedHashFilesCount > 0) " · Could not check: ${monitoredFolder.failedHashFilesCount}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         if (enumSummary.errors.isNotEmpty()) {
                             Text(
-                                text = "Partial scan: ${enumSummary.errors.size} inaccessible descendant/error(s) detected during scanning.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Text(
-                                text = enumSummary.errors.first().reason,
+                                text = "Some items in this folder could not be checked (${enumSummary.errors.size}).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else if (enumSummary.isComplete) {
                             Text(
-                                text = "All enumerated descendants in this scan were accessible.",
+                                text = "All files found in this folder were accessible.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.outline
                             )
@@ -543,14 +523,6 @@ fun FolderItemCard(
                 }
             }
 
-            target.uri?.let { uriStr ->
-                Text(
-                    text = uriStr,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.outline,
-                    maxLines = 2
-                )
-            }
         }
     }
 }

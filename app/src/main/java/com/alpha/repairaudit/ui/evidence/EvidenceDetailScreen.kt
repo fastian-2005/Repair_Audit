@@ -100,7 +100,7 @@ fun EvidenceDetailContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = uiState.headline,
+                text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.headline),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -115,7 +115,7 @@ fun EvidenceDetailContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -129,7 +129,7 @@ fun EvidenceDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading finding details & supporting records...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading change details...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -139,61 +139,18 @@ fun EvidenceDetailContent(
         // Explanation & Summary
         DetailSectionCard(title = "Finding Summary") {
             Text(
-                text = uiState.summaryExplanation,
+                text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.summaryExplanation),
                 style = MaterialTheme.typography.bodyMedium
             )
-            uiState.finding?.let { finding ->
-                Text(
-                    text = "Finding ID: ${finding.id} | Baseline Scan: ${finding.baselineScanId} | Comparison Scan: ${finding.comparisonScanId}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
 
-        // Source & Provenance
-        DetailSectionCard(title = "Source & Scope Provenance") {
-            Text(
-                text = "Source: ${uiState.source?.name ?: "Not recorded"} | Operating Mode: ${uiState.operatingMode?.name ?: "Unknown"}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium
-            )
-            uiState.primaryEvidenceRecord?.let { rec ->
-                Text(
-                    text = "Evidence Record ID: ${rec.id}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "Source Reference: ${rec.sourceReference.type.name} -> ${rec.sourceReference.id}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (rec.details.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = "Structured Metadata:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    rec.details.entries.sortedBy { it.key }.forEach { (k, v) ->
-                        Text(
-                            text = "• $k: $v",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Timestamps
-        DetailSectionCard(title = "Timestamps (${uiState.timestampDetails.size})") {
+        DetailSectionCard(title = "When it was checked") {
             if (uiState.timestampDetails.isEmpty()) {
                 Text("No timestamps recorded.", style = MaterialTheme.typography.bodySmall)
             } else {
                 uiState.timestampDetails.forEach { ts ->
                     Text(
-                        text = "• ${ts.label}: ${ts.epochMillis?.let { SessionFormatters.formatTimestamp(it) } ?: (ts.fallbackNote ?: "Not recorded")}",
+                        text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(ts.label)}: ${ts.epochMillis?.let { SessionFormatters.formatTimestamp(it) } ?: (ts.fallbackNote?.let { note -> com.alpha.repairaudit.ui.components.consumerCopy(note) } ?: "Not recorded")}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -203,7 +160,7 @@ fun EvidenceDetailContent(
         // Baseline & Comparison File Items
         if (uiState.baselineFileItems.isNotEmpty()) {
             FileItemsDetailCard(
-                title = "Baseline File Items (${uiState.baselineFileItems.size})",
+                title = "Starting check File Items (${uiState.baselineFileItems.size})",
                 items = uiState.baselineFileItems,
                 targetNames = uiState.targetNames
             )
@@ -255,7 +212,7 @@ private fun FileItemsDetailCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.displayName ?: item.id,
+                    text = item.displayName ?: "Unnamed item",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -263,21 +220,11 @@ private fun FileItemsDetailCard(
                 EvidenceClassificationBadge(classification = item.classification, compact = true)
             }
             Text(
-                text = "Location: $location",
+                text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(location)}",
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "Access: ${item.accessStatus.name} | Hash: ${item.hashStatus.name} | Size: ${item.sizeBytes?.let { "$it B" } ?: "Unknown"} | MIME: ${item.mimeType ?: "Unknown"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "SHA-256: ${item.sha256 ?: "Not hashed"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Modified: ${SessionFormatters.formatTimestamp(item.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(item.scannedAtEpochMillis)}",
+                text = "Size: ${item.sizeBytes?.let { "$it bytes" } ?: "Not known"} · Last changed: ${SessionFormatters.formatTimestamp(item.modifiedAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -290,39 +237,32 @@ private fun FileItemsDetailCard(
 
 @Composable
 private fun RelevantScansCard(scans: List<ScanRun>) {
-    DetailSectionCard(title = "Relevant Scan Records (${scans.size})") {
+    DetailSectionCard(title = "Related checks (${scans.size})") {
         if (scans.isEmpty()) {
             Text(
-                text = "No scan run records linked to this finding.",
+                text = "No other checks are linked to this change.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
             scans.forEachIndexed { idx, scan ->
                 Text(
-                    text = "${scan.type.displayName()} (${scan.id}) — ${scan.status.name}",
+                    text = "${scan.type.displayName()}: ${com.alpha.repairaudit.ui.components.friendlyStatus(scan.status.name)}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Requested: ${SessionFormatters.formatTimestamp(scan.requestedAtEpochMillis)} | Started: ${SessionFormatters.formatTimestamp(scan.startedAtEpochMillis)} | Ended: ${SessionFormatters.formatTimestamp(scan.endedAtEpochMillis)}",
+                    text = "Checked: ${SessionFormatters.formatTimestamp(scan.startedAtEpochMillis ?: scan.requestedAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Items: ${scan.itemCount} | Hashed: ${scan.hashedCount} | Complete Scope: ${scan.isCompleteSelectedScope}",
+                    text = "Items checked: ${scan.itemCount}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 scan.targetOutcomes.forEach { outcome ->
                     Text(
-                        text = "  • Target ${outcome.targetId}: ${outcome.status.name} (${outcome.enumeratedCount} items, ${outcome.hashedCount} hashed)${outcome.details?.let { " — $it" } ?: ""}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!scan.details.isNullOrBlank()) {
-                    Text(
-                        text = "Details: ${scan.details}",
+                        text = "  • ${com.alpha.repairaudit.ui.components.friendlyStatus(outcome.status.name)} · ${outcome.enumeratedCount} items checked",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -343,11 +283,11 @@ private fun SupportingInformationCard(
     overlappingGaps: List<MonitoringGap>
 ) {
     DetailSectionCard(
-        title = "Supporting Evidence & Context (${supportingEvidence.size + appEvents.size + usbObservations.size + overlappingGaps.size})"
+        title = "Other things noticed (${supportingEvidence.size + appEvents.size + usbObservations.size + overlappingGaps.size})"
     ) {
         if (supportingEvidence.isEmpty() && appEvents.isEmpty() && usbObservations.isEmpty() && overlappingGaps.isEmpty()) {
             Text(
-                text = "No additional supporting evidence records or overlapping activity events recorded.",
+                text = "Nothing else was recorded around this change.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -361,7 +301,7 @@ private fun SupportingInformationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "• Evidence [${rec.type.name}] from ${rec.source.name}",
+                    text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(rec.type.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f)
@@ -369,7 +309,7 @@ private fun SupportingInformationCard(
                 EvidenceClassificationBadge(classification = rec.classification, compact = true)
             }
             Text(
-                text = "  Ref: ${rec.sourceReference.type.name}:${rec.sourceReference.id} | Collected: ${SessionFormatters.formatTimestamp(rec.collectedAtEpochMillis)}",
+                text = "  Noticed: ${SessionFormatters.formatTimestamp(rec.collectedAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -377,21 +317,21 @@ private fun SupportingInformationCard(
 
         appEvents.forEach { ev ->
             Text(
-                text = "• [App Activity] ${ev.appLabelSnapshot ?: ev.packageName} (${ev.eventType.name}) at ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)}",
+                text = "• ${com.alpha.repairaudit.ui.components.friendlyAppName(ev.appLabelSnapshot, ev.packageName)} was opened at ${SessionFormatters.formatTimestamp(ev.eventAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall
             )
         }
 
         usbObservations.forEach { usb ->
             Text(
-                text = "• [USB Signal] ${usb.connectionState.name} at ${SessionFormatters.formatTimestamp(usb.eventAtEpochMillis ?: usb.collectedAtEpochMillis)}",
+                text = "• ${com.alpha.repairaudit.ui.components.usbMessage(usb.connectionState, usb.mtpEnabled, usb.ptpEnabled).title} at ${SessionFormatters.formatTimestamp(usb.eventAtEpochMillis ?: usb.collectedAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall
             )
         }
 
         overlappingGaps.forEach { gap ->
             Text(
-                text = "• [Monitoring Gap] ${gap.reason.displayName()} (${gap.collector.displayName()}) detected at ${SessionFormatters.formatTimestamp(gap.detectedAtEpochMillis)}",
+                text = "• Some checks were missed at ${SessionFormatters.formatTimestamp(gap.detectedAtEpochMillis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -400,29 +340,11 @@ private fun SupportingInformationCard(
 }
 
 @Composable
-private fun DetailSectionCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            content()
-        }
-    }
+private fun DetailSectionCard(title: String, content: @Composable () -> Unit) {
+    com.alpha.repairaudit.ui.components.ReviewSection(
+        title = title,
+        initiallyExpanded = title == "Finding Summary"
+    ) { content() }
 }
 
 @Preview(showBackground = true)

@@ -112,20 +112,20 @@ fun SessionStatusBannerCard(
                         tint = contentColor
                     )
                     Text(
-                        text = presentation.headline,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(presentation.headline),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = contentColor
                     )
                 }
                 SessionStatusBadge(
-                    label = presentation.badgeLabel,
+                    label = com.alpha.repairaudit.ui.components.consumerCopy(presentation.badgeLabel),
                     tone = presentation.badgeTone
                 )
             }
 
             Text(
-                text = presentation.description,
+                text = com.alpha.repairaudit.ui.components.consumerCopy(presentation.description),
                 style = MaterialTheme.typography.bodySmall,
                 color = contentColor
             )
@@ -134,24 +134,13 @@ fun SessionStatusBannerCard(
 
             Text(
                 text = buildString {
-                    appendLine("Session ID: ${session.id}")
-                    appendLine("Contract Status: ${session.status.name}")
-                    if (modeState != null) {
-                        appendLine("Operating Mode: ${modeState.mode.name}")
+                    appendLine("Started: ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis ?: session.createdAtEpochMillis)}")
+                    session.endedAtEpochMillis?.let {
+                        appendLine("Finished: ${SessionFormatters.formatTimestamp(it)}")
                     }
-                    appendLine("Created: ${SessionFormatters.formatTimestamp(session.createdAtEpochMillis)}")
-                    appendLine("Started: ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis)}")
-                    if (session.finalScanRequestedAtEpochMillis != null) {
-                        appendLine(
-                            "Final Scan Requested: ${SessionFormatters.formatTimestamp(session.finalScanRequestedAtEpochMillis)}"
-                        )
+                    modeState?.let {
+                        append("Phone checks: ${com.alpha.repairaudit.ui.components.friendlyStatus(it.mode.name)}")
                     }
-                    if (session.endedAtEpochMillis != null) {
-                        appendLine("Completed: ${SessionFormatters.formatTimestamp(session.endedAtEpochMillis)}")
-                    }
-                    appendLine("Baseline Scan: ${session.baselineScanId ?: "Not completed"}")
-                    appendLine("Final Scan: ${session.finalScanId ?: "Not completed"}")
-                    append("Report ID: ${session.reportId ?: "Pending"}")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = contentColor
@@ -168,6 +157,8 @@ fun SessionCollectorHealthCard(
     healthItems: List<MonitoringHealth>,
     modifier: Modifier = Modifier
 ) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Detailed check status") {
+
     val latestPerCollector = healthItems
         .groupBy { it.collector }
         .mapValues { (_, list) -> list.maxByOrNull { it.checkedAtEpochMillis }!! }
@@ -186,14 +177,14 @@ fun SessionCollectorHealthCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Collector Health (${latestPerCollector.size})",
+                text = "Check status (${latestPerCollector.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (latestPerCollector.isEmpty()) {
                 Text(
-                    text = "No collector health snapshots recorded for this session yet.",
+                    text = "No check health snapshots recorded for this session yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -206,12 +197,12 @@ fun SessionCollectorHealthCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = item.collector.displayName(),
+                                text = com.alpha.repairaudit.ui.components.consumerCopy(item.collector.displayName()),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = item.status.name,
+                                text = com.alpha.repairaudit.ui.components.friendlyStatus(item.status.name),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -222,13 +213,6 @@ fun SessionCollectorHealthCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (!item.details.isNullOrBlank()) {
-                            Text(
-                                text = item.details,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                     if (index < latestPerCollector.lastIndex) {
                         HorizontalDivider()
@@ -237,16 +221,16 @@ fun SessionCollectorHealthCard(
             }
         }
     }
+    }
 }
 
-/**
- * Displays recorded [MonitoringGap] records for a repair session without hiding missing intervals (B3.5).
- */
 @Composable
 fun SessionMonitoringGapsCard(
     gaps: List<MonitoringGap>,
     modifier: Modifier = Modifier
 ) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Missed activity details") {
+
     val sorted = gaps.sortedByDescending { it.detectedAtEpochMillis }
 
     Card(
@@ -261,7 +245,7 @@ fun SessionMonitoringGapsCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Recorded Monitoring Gaps (${sorted.size})",
+                text = "Recorded Missed activity (${sorted.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -281,33 +265,26 @@ fun SessionMonitoringGapsCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${gap.reason.displayName()} (${gap.collector.displayName()})",
+                                text = "${com.alpha.repairaudit.ui.components.consumerCopy(gap.reason.displayName())} · ${com.alpha.repairaudit.ui.components.consumerCopy(gap.collector.displayName())}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = gap.recoveryState.name,
+                                text = com.alpha.repairaudit.ui.components.friendlyStatus(gap.recoveryState.name),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                         Text(
-                            text = "Detected: ${SessionFormatters.formatTimestamp(gap.detectedAtEpochMillis)} • ${gap.intervalKnowledge.displayName()}",
+                            text = "Noticed: ${SessionFormatters.formatTimestamp(gap.detectedAtEpochMillis)} • ${com.alpha.repairaudit.ui.components.consumerCopy(gap.intervalKnowledge.displayName())}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (gap.startedAtEpochMillis != null || gap.endedAtEpochMillis != null) {
                             Text(
                                 text = "Window: ${SessionFormatters.formatTimestamp(gap.startedAtEpochMillis)} → ${SessionFormatters.formatTimestamp(gap.endedAtEpochMillis)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (!gap.details.isNullOrBlank()) {
-                            Text(
-                                text = gap.details,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -320,11 +297,9 @@ fun SessionMonitoringGapsCard(
             }
         }
     }
+    }
 }
 
-/**
- * Displays frozen session scope, standby handoff metadata, and recorded [ScanRun]s (B3.5, B3.6).
- */
 @Composable
 fun SessionScopeAndScansCard(
     session: RepairSession,
@@ -333,6 +308,8 @@ fun SessionScopeAndScansCard(
     modifier: Modifier = Modifier,
     periodicScanSchedule: com.alpha.repairaudit.monitoring.scheduling.WorkScheduleSummary? = null
 ) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Selected files and check history") {
+
     val orderedScans = scans.sortedByDescending { it.requestedAtEpochMillis }
 
     Card(
@@ -347,40 +324,44 @@ fun SessionScopeAndScansCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Frozen Scope & Inventory Scans",
+                text = "Selected files and file checks",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
 
             val periodicScheduleLine = when {
                 session.configuration.periodicScanIntervalMinutes == null ->
-                    "Baseline & Final only"
+                    "Starting check & Final only"
                 session.status !in setOf(
                     com.alpha.repairaudit.core.model.SessionStatus.ACTIVE,
                     com.alpha.repairaudit.core.model.SessionStatus.INTERRUPTED
                 ) ->
-                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min — Stopped (session ${session.status.name})"
+                    "Repeat check every ${session.configuration.periodicScanIntervalMinutes} minutes — stopped"
                 periodicScanSchedule != null &&
                     periodicScanSchedule.isScheduled &&
                     (periodicScanSchedule.scheduledSessionId == null ||
                         periodicScanSchedule.scheduledSessionId == session.id) ->
-                    "Scheduled via WorkManager every ${session.configuration.periodicScanIntervalMinutes} min (${periodicScanSchedule.stateLabel})"
+                    "Repeat check every ${session.configuration.periodicScanIntervalMinutes} minutes"
                 periodicScanSchedule != null ->
-                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min — NOT scheduled (${periodicScanSchedule.stateLabel})"
+                    "Repeat check not running"
                 else ->
-                    "Configured every ${session.configuration.periodicScanIntervalMinutes} min"
+                    "Repeat check every ${session.configuration.periodicScanIntervalMinutes} minutes"
             }
 
             Text(
                 text = buildString {
-                    appendLine("Targets (${session.configuration.scanTargets.size}): " +
-                        session.configuration.scanTargets.joinToString { "${it.displayName} (${it.type.displayName()})" })
-                    appendLine("Watched Apps (${session.configuration.watchedApps.size}): " +
+                    appendLine("Folders and items (${session.configuration.scanTargets.size}): " +
+                        session.configuration.scanTargets.joinToString {
+                            com.alpha.repairaudit.ui.components.consumerCopy(it.displayName)
+                        })
+                    appendLine("Selected apps (${session.configuration.watchedApps.size}): " +
                         if (session.configuration.watchedApps.isEmpty()) "None"
-                        else session.configuration.watchedApps.joinToString { it.appLabelSnapshot ?: it.packageName })
-                    appendLine("Periodic Check Interval: $periodicScheduleLine")
-                    append("Standby Before Session: " +
-                        if (session.configuration.standbyEnabledBeforeSession) "Enabled (auto-paused during session)" else "Disabled")
+                        else session.configuration.watchedApps.joinToString {
+                            com.alpha.repairaudit.ui.components.friendlyAppName(it.appLabelSnapshot, it.packageName)
+                        })
+                    appendLine("Repeat check: $periodicScheduleLine")
+                    append("Background checks before repair: " +
+                        if (session.configuration.standbyEnabledBeforeSession) "On (paused during repair)" else "Off")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -389,12 +370,12 @@ fun SessionScopeAndScansCard(
             if (reportSummary != null) {
                 HorizontalDivider()
                 Text(
-                    text = "Report Summary (${reportSummary.coverage.displayName()})",
+                    text = "Report Summary (${com.alpha.repairaudit.ui.components.consumerCopy(reportSummary.coverage.displayName())})",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "File Changes: ${reportSummary.fileChangeCount} • App Events: ${reportSummary.appActivityCount} • Monitoring Gaps: ${reportSummary.monitoringGapCount}",
+                    text = "File changes: ${reportSummary.fileChangeCount} • App activity: ${reportSummary.appActivityCount} • Missed checks: ${reportSummary.monitoringGapCount}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -402,14 +383,14 @@ fun SessionScopeAndScansCard(
 
             HorizontalDivider()
             Text(
-                text = "Recorded Scans (${orderedScans.size})",
+                text = "Recorded file checks (${orderedScans.size})",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (orderedScans.isEmpty()) {
                 Text(
-                    text = "No scan runs recorded yet.",
+                    text = "No file checks recorded yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -421,41 +402,31 @@ fun SessionScopeAndScansCard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${run.type.displayName()} (${run.id})",
+                                text = run.type.displayName(),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = run.status.name,
+                                text = com.alpha.repairaudit.ui.components.friendlyStatus(run.status.name),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Text(
-                            text = "Items: ${run.itemCount} • Hashed: ${run.hashedCount} • Requested: ${SessionFormatters.formatTimestamp(run.requestedAtEpochMillis)}",
+                            text = "Items checked: ${run.itemCount} • Checked: ${SessionFormatters.formatTimestamp(run.requestedAtEpochMillis)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (!run.details.isNullOrBlank()) {
-                            Text(
-                                text = run.details,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
         }
     }
+    }
 }
 
-/**
- * Explicit B3.6 completion confirmation dialog explaining that finishing stops collection
- * and triggers the final file scan and report generation workflow via Member A's controller.
- */
 @Composable
 fun FinishSessionConfirmationDialog(
     sessionId: String,
@@ -475,7 +446,7 @@ fun FinishSessionConfirmationDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Finishing session $sessionId will stop ongoing full-mode monitoring and request the final SHA-256 file scan across your frozen targets so comparison and audit report generation can run.",
+                    text = "Finishing this repair check will stop activity recording and compare your selected files to prepare the report.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (isInterrupted) {
@@ -487,9 +458,9 @@ fun FinishSessionConfirmationDialog(
                 }
                 Text(
                     text = if (standbyEnabledBeforeSession) {
-                        "Full mode remains active during final scan and report processing; Lightweight Standby will be reconciled automatically once completion finishes."
+                        "The app will finish checking your files and prepare the report. Background checks will then return to their earlier setting."
                     } else {
-                        "Full mode remains active during final scan and report processing until completion finishes."
+                        "The app will finish checking your files and prepare the report."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -503,7 +474,7 @@ fun FinishSessionConfirmationDialog(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
             ) {
-                Text("Finish & Run Final Scan")
+                Text("Finish repair check")
             }
         },
         dismissButton = {

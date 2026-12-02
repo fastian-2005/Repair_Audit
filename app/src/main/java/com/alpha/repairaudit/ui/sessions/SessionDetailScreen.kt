@@ -111,7 +111,7 @@ fun SessionDetailContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Session Status",
+            text = "Repair check",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -123,7 +123,7 @@ fun SessionDetailContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -138,7 +138,7 @@ fun SessionDetailContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -152,7 +152,7 @@ fun SessionDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading session ${uiState.sessionId}...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading your repair check...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -172,12 +172,12 @@ fun SessionDetailContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Session Not Found",
+                        text = "Repair check not found",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "No persisted repair session matches ID '${uiState.sessionId}'.",
+                        text = "This repair record could not be found. Return to Repairs or start a new check.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -185,7 +185,7 @@ fun SessionDetailContent(
                         onClick = onOpenNewSessionSetup,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Set Up New Repair Session")
+                        Text("Start a new repair check")
                     }
                 }
             }
@@ -208,8 +208,8 @@ fun SessionDetailContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (uiState.isProcessingAction) "Retrying Baseline Scan..."
-                        else "Confirm & Retry Baseline Scan"
+                        if (uiState.isProcessingAction) "Retrying check…"
+                        else "Retry starting check"
                     )
                 }
             }
@@ -221,7 +221,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Check Recovery Status")
+                    Text("Try checks again")
                 }
             }
 
@@ -239,9 +239,9 @@ fun SessionDetailContent(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Triggering Final Scan...")
+                        Text("Checking files...")
                     } else {
-                        Text("Finish Repair Session & Run Final Scan")
+                        Text("Finish repair check")
                     }
                 }
             }
@@ -254,8 +254,8 @@ fun SessionDetailContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (uiState.isProcessingAction) "Finalizing Report..."
-                        else "Finalize Scan & Generate Report"
+                        if (uiState.isProcessingAction) "Preparing report..."
+                        else "Finish report"
                     )
                 }
             }
@@ -266,7 +266,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Start a New Repair Session")
+                    Text("Start a new repair check")
                 }
             }
 
@@ -276,7 +276,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Baseline Scan Progress & Receipt")
+                    Text("Starting check")
                 }
             }
 
@@ -286,7 +286,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("View File Changes & Duplicates")
+                    Text("See file changes")
                 }
             }
 
@@ -296,7 +296,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Monitoring Health & Gaps")
+                    Text("Check status and missed activity")
                 }
             }
 
@@ -309,7 +309,7 @@ fun SessionDetailContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("View Timeline")
+                    Text("View activity")
                 }
                 if (presentation.canViewReport) {
                     Button(
@@ -317,7 +317,7 @@ fun SessionDetailContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("View Report")
+                        Text("View report")
                     }
                 } else {
                     OutlinedButton(
@@ -325,7 +325,7 @@ fun SessionDetailContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Report Status")
+                        Text("Report")
                     }
                 }
             }
@@ -371,7 +371,7 @@ private fun SessionDetailInterruptedPreview() {
         startedAtEpochMillis = 1_700_000_001_000L,
         endedAtEpochMillis = null,
         configuration = config,
-        baselineScanId = "baseline-1"
+        baselineScanId = "starting check-1"
     )
     val modeState = OperatingModeState(OperatingMode.FULL_REPAIR_SESSION, session.id, 1_700_000_001_000L)
     val health = listOf(

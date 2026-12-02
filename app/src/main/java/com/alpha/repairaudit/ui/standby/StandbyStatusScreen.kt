@@ -73,7 +73,7 @@ fun StandbyStatusContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Lightweight Standby Status",
+            text = "Background checks Status",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -100,13 +100,13 @@ fun StandbyStatusContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Periodic Background Execution — Not Real-Time",
+                        text = "Background checks may be delayed",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "Lightweight standby relies on periodic WorkManager scheduling rather than continuous real-time tracking. Doze mode, battery optimization, and OEM restrictions can delay runs or create unrecorded intervals.",
+                        text = "Your phone may pause background checks to save battery. We do not know what happened while checks were paused.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -136,7 +136,7 @@ fun StandbyStatusContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Latest Successful Collection",
+                        text = "Last completed check",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -150,14 +150,14 @@ fun StandbyStatusContent(
                     )
                     if (uiState.currentLagSinceLastSuccessMillis != null) {
                         Text(
-                            text = "Time elapsed since last success: ${StandbyFormatters.formatDuration(uiState.currentLagSinceLastSuccessMillis)}",
+                            text = "Time since last check: ${StandbyFormatters.formatDuration(uiState.currentLagSinceLastSuccessMillis)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
                     Text(
-                        text = "No successful standby collection recorded yet.",
+                        text = "No completed background check yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -165,7 +165,7 @@ fun StandbyStatusContent(
 
                 if (uiState.latestHealthCheckAtEpochMillis != null) {
                     Text(
-                        text = "Last health check: ${StandbyFormatters.formatTimestamp(uiState.latestHealthCheckAtEpochMillis)}",
+                        text = "Last check: ${StandbyFormatters.formatTimestamp(uiState.latestHealthCheckAtEpochMillis)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -186,19 +186,19 @@ fun StandbyStatusContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Actual Collection Delays",
+                    text = "Late checks",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (uiState.delayObservations.isEmpty()) {
                     Text(
-                        text = "No collection delays recorded yet.",
+                        text = "No late checks recorded yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     Text(
-                        text = "Max observed delay: ${StandbyFormatters.formatDuration(uiState.maxRecordedDelayMillis)}",
+                        text = "Longest delay: ${StandbyFormatters.formatDuration(uiState.maxRecordedDelayMillis)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
@@ -208,7 +208,7 @@ fun StandbyStatusContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = delayItem.sourceLabel,
+                                text = com.alpha.repairaudit.ui.components.consumerCopy(delayItem.sourceLabel),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -237,7 +237,7 @@ fun StandbyStatusContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Collector Health",
+                        text = "Check status",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -249,12 +249,12 @@ fun StandbyStatusContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = item.collector.displayName(),
+                                    text = com.alpha.repairaudit.ui.components.consumerCopy(item.collector.displayName()),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = item.status.name,
+                                    text = com.alpha.repairaudit.ui.components.friendlyStatus(item.status.name),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -268,13 +268,6 @@ fun StandbyStatusContent(
                             if (item.observedDelayMillis != null) {
                                 Text(
                                     text = "Delay at check: ${StandbyFormatters.formatDuration(item.observedDelayMillis)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (!item.details.isNullOrBlank()) {
-                                Text(
-                                    text = item.details,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -298,13 +291,13 @@ fun StandbyStatusContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Recorded Monitoring Gaps (${uiState.gaps.size})",
+                    text = "Missed checks (${uiState.gaps.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (uiState.gaps.isEmpty()) {
                     Text(
-                        text = "No standby monitoring gaps have been recorded.",
+                        text = "No missed background checks were recorded.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -322,7 +315,7 @@ fun StandbyStatusContent(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Manage Standby Settings")
+            Text("Manage background checks")
         }
     }
 }
@@ -336,7 +329,7 @@ private fun StandbyGapRow(gap: StandbyGapItem) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = gap.reason.displayName(),
+                text = com.alpha.repairaudit.ui.components.consumerCopy(gap.reason.displayName()),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
@@ -346,7 +339,7 @@ private fun StandbyGapRow(gap: StandbyGapItem) {
                 shape = RoundedCornerShape(6.dp)
             ) {
                 Text(
-                    text = gap.recoveryState.name,
+                    text = com.alpha.repairaudit.ui.components.friendlyStatus(gap.recoveryState.name),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -354,30 +347,24 @@ private fun StandbyGapRow(gap: StandbyGapItem) {
             }
         }
         Text(
-            text = "${gap.collector.displayName()} • Detected ${StandbyFormatters.formatTimestamp(gap.detectedAtEpochMillis)}",
+            text = "${com.alpha.repairaudit.ui.components.consumerCopy(gap.collector.displayName())} • Noticed ${StandbyFormatters.formatTimestamp(gap.detectedAtEpochMillis)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         val intervalLine = when (gap.intervalKnowledge) {
             GapIntervalKnowledge.EXACT,
             GapIntervalKnowledge.ESTIMATED ->
-                "${gap.intervalKnowledge.name}: ${StandbyFormatters.formatTimestamp(gap.startedAtEpochMillis)} → ${StandbyFormatters.formatTimestamp(gap.endedAtEpochMillis)} (Duration: ${StandbyFormatters.formatDuration(gap.durationMillis)})"
+                "From ${StandbyFormatters.formatTimestamp(gap.startedAtEpochMillis)} to ${StandbyFormatters.formatTimestamp(gap.endedAtEpochMillis)} (Length: ${StandbyFormatters.formatDuration(gap.durationMillis)})"
             GapIntervalKnowledge.OPEN_OR_END_UNKNOWN ->
-                "Open / end unknown since ${StandbyFormatters.formatTimestamp(gap.startedAtEpochMillis)}"
+                "Started ${StandbyFormatters.formatTimestamp(gap.startedAtEpochMillis)}; end not known"
             GapIntervalKnowledge.UNKNOWN ->
-                "Interruption interval unknown (missed observations are never fabricated)"
+                "We do not know when this pause began or ended."
         }
         Text(
-            text = intervalLine,
+            text = com.alpha.repairaudit.ui.components.consumerCopy(intervalLine),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (!gap.details.isNullOrBlank()) {
-            Text(
-                text = gap.details,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
     }
 }
 

@@ -93,12 +93,12 @@ fun EvidenceClassificationBadge(
         ) {
             Icon(
                 imageVector = meta.icon,
-                contentDescription = meta.label,
+                contentDescription = com.alpha.repairaudit.ui.components.friendlyStatus(classification.name),
                 tint = fg,
                 modifier = Modifier.size(13.dp)
             )
             Text(
-                text = if (compact) meta.shortLabel else meta.label,
+                text = com.alpha.repairaudit.ui.components.friendlyStatus(classification.name),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = fg
@@ -129,19 +129,23 @@ fun EvidenceClassificationCallout(
         ) {
             Icon(
                 imageVector = meta.icon,
-                contentDescription = meta.label,
+                contentDescription = com.alpha.repairaudit.ui.components.friendlyStatus(classification.name),
                 tint = fg,
                 modifier = Modifier.size(20.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = meta.label,
+                    text = com.alpha.repairaudit.ui.components.friendlyStatus(classification.name),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = fg
                 )
                 Text(
-                    text = meta.caveatText,
+                    text = when (classification) {
+                        EvidenceClassification.OBSERVED -> "Recorded by the app at the time shown."
+                        EvidenceClassification.INFERRED -> "Found by comparing checks. This does not show who acted or exactly when."
+                        EvidenceClassification.UNAVAILABLE -> "The app could not check this. Missing access does not mean a file was deleted."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = fg
                 )
@@ -167,7 +171,7 @@ fun EvidenceClassificationLegendCard(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Evidence Classification Guide",
+                text = "How to read results",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -183,7 +187,11 @@ fun EvidenceClassificationLegendCard(modifier: Modifier = Modifier) {
                         compact = true
                     )
                     Text(
-                        text = meta.caveatText,
+                        text = when (classification) {
+                        EvidenceClassification.OBSERVED -> "Recorded by the app at the time shown."
+                        EvidenceClassification.INFERRED -> "Found by comparing checks. This does not show who acted or exactly when."
+                        EvidenceClassification.UNAVAILABLE -> "The app could not check this. Missing access does not mean a file was deleted."
+                    },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)

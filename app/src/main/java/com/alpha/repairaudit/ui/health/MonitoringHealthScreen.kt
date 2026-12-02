@@ -119,7 +119,7 @@ fun MonitoringHealthContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Monitoring Health",
+                text = "Check status",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -141,7 +141,7 @@ fun MonitoringHealthContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -156,7 +156,7 @@ fun MonitoringHealthContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -170,7 +170,7 @@ fun MonitoringHealthContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Evaluating collector health and monitoring gaps...", style = MaterialTheme.typography.bodyMedium)
+                Text("Checking that everything is working...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -189,7 +189,7 @@ fun MonitoringHealthContent(
                     label = {
                         Text(
                             if (scopeOption == MonitoringHealthScope.SESSION && uiState.activeSessionId != null) {
-                                "Session (${uiState.activeSessionId.take(10)})"
+                                "This repair check"
                             } else {
                                 scopeOption.label
                             }
@@ -215,32 +215,32 @@ fun MonitoringHealthContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Current Mode & Timing",
+                    text = "Current checks",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Operating Mode: ${uiState.operatingModeState.mode.name} (Standby Preference: ${if (uiState.standbyEnabled) "ON" else "OFF"})",
+                    text = "Phone checks: ${com.alpha.repairaudit.ui.components.friendlyStatus(uiState.operatingModeState.mode.name)} · Background checks: ${if (uiState.standbyEnabled) "On" else "Off"}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium
                 )
                 uiState.targetSession?.let { session ->
                     Text(
-                        text = "Session ${session.id}: ${session.status.name}",
+                        text = "Repair check: ${com.alpha.repairaudit.ui.components.friendlyStatus(session.status.name)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 Text(
-                    text = "Last Health Check: ${StandbyFormatters.formatTimestamp(uiState.latestHealthCheckAtEpochMillis)}",
+                    text = "Last check: ${StandbyFormatters.formatTimestamp(uiState.latestHealthCheckAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Last Successful Collection: ${StandbyFormatters.formatTimestamp(uiState.latestSuccessfulCollectionAtEpochMillis)}",
+                    text = "Last completed check: ${StandbyFormatters.formatTimestamp(uiState.latestSuccessfulCollectionAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 uiState.currentElapsedSinceSuccessMillis?.let { elapsed ->
                     Text(
-                        text = "Elapsed Since Last Collection: ${StandbyFormatters.formatDuration(elapsed)}",
+                        text = "Time since last check: ${StandbyFormatters.formatDuration(elapsed)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -252,7 +252,7 @@ fun MonitoringHealthContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (uiState.isRecovering) "Reconciling Recovery..." else "Run Recovery Reconciliation Check")
+                    Text(if (uiState.isRecovering) "Trying again..." else "Try checks again")
                 }
             }
         }
@@ -311,7 +311,7 @@ private fun ObservabilityBannerCard(uiState: MonitoringHealthUiState) {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = uiState.unobservableHeadline,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.unobservableHeadline),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = contentColor
@@ -320,20 +320,20 @@ private fun ObservabilityBannerCard(uiState: MonitoringHealthUiState) {
 
             if (uiState.unobservableReasons.isEmpty()) {
                 Text(
-                    text = "All selected collectors are active with no recorded permission losses or unrecovered gaps. Missed intervals are never fabricated.",
+                    text = "All selected checks are ready. No missing times were filled in.",
                     style = MaterialTheme.typography.bodySmall,
                     color = contentColor
                 )
             } else {
                 Text(
-                    text = "Where the application could NOT observe activity (missed data is never fabricated):",
+                    text = "Times when the app could not record activity:",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = contentColor
                 )
                 uiState.unobservableReasons.forEach { reason ->
                     Text(
-                        text = "• $reason",
+                        text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(reason)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = contentColor
                     )
@@ -348,6 +348,8 @@ private fun CollectorsCard(
     collectorItems: List<CollectorHealthDisplayItem>,
     unavailableCount: Int
 ) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Detailed check status") {
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -360,7 +362,7 @@ private fun CollectorsCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Collectors (${collectorItems.size - unavailableCount} healthy, $unavailableCount unavailable)",
+                text = "Checks (${collectorItems.size - unavailableCount} working, $unavailableCount unavailable)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -373,7 +375,7 @@ private fun CollectorsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = item.collector.displayName(),
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(item.collector.displayName()),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
@@ -390,31 +392,18 @@ private fun CollectorsCard(
                             )
                         }
                     }
-                    if (!item.unavailabilityReason.isNullOrBlank()) {
-                        Text(
-                            text = item.unavailabilityReason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
                     Text(
                         text = "Checked: ${StandbyFormatters.formatTimestamp(item.checkedAtEpochMillis)} | Last Success: ${StandbyFormatters.formatTimestamp(item.lastSuccessfulCollectionAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (item.observedDelayMillis != null && item.observedDelayMillis > 0L) {
-                        Text(
-                            text = "Observed lag: ${StandbyFormatters.formatDuration(item.observedDelayMillis)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
                 if (idx < collectorItems.lastIndex) {
                     HorizontalDivider()
                 }
             }
         }
+    }
     }
 }
 
@@ -436,14 +425,14 @@ private fun PermissionLossesCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Permission Losses & Capability Issues (${losses.size})",
+                text = "Access changes (${losses.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (losses.isEmpty()) {
                 Text(
-                    text = "No revoked or missing critical permissions detected.",
+                    text = "No missing access found.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -451,13 +440,17 @@ private fun PermissionLossesCard(
                 losses.forEachIndexed { idx, loss ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "• ${loss.title} [${loss.currentStatus.name}]${if (loss.lostSinceBaseline) " — LOST SINCE BASELINE" else ""}",
+                            text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(loss.title)} · ${com.alpha.repairaudit.ui.components.friendlyStatus(loss.currentStatus.name)}${if (loss.lostSinceBaseline) " · Access changed since the start" else ""}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.error
                         )
                         Text(
-                            text = loss.reason,
+                            text = if (loss.lostSinceBaseline) {
+                                "This access was available when the repair check began, but is no longer available."
+                            } else {
+                                "This access is needed for the selected check."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -466,7 +459,7 @@ private fun PermissionLossesCard(
                                 onClick = { onResolvePermission(loss.resolutionAction) },
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text("Resolve Permission")
+                                Text("Restore access")
                             }
                         }
                     }
@@ -481,7 +474,7 @@ private fun PermissionLossesCard(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Open Full Permission Readiness Screen")
+                Text("Review phone access")
             }
         }
     }
@@ -489,6 +482,8 @@ private fun PermissionLossesCard(
 
 @Composable
 private fun CollectionDelaysCard(delays: List<CollectionDelayItem>) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Check delays") {
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -501,39 +496,35 @@ private fun CollectionDelaysCard(delays: List<CollectionDelayItem>) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Collection Delays (${delays.size})",
+                text = "Late checks (${delays.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (delays.isEmpty()) {
                 Text(
-                    text = "No collection lag or delayed WorkManager execution recorded.",
+                    text = "No late checks were recorded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 delays.forEach { delay ->
                     Text(
-                        text = "• ${delay.sourceLabel}: ${StandbyFormatters.formatDuration(delay.delayMillis)} (at ${StandbyFormatters.formatTimestamp(delay.observedAtEpochMillis)})",
+                        text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(delay.sourceLabel)} was late by ${StandbyFormatters.formatDuration(delay.delayMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
-                    if (!delay.details.isNullOrBlank()) {
-                        Text(
-                            text = "  ${delay.details}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
         }
+    }
     }
 }
 
 @Composable
 private fun MonitoringGapsCard(gaps: List<MonitoringGapDisplayItem>) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Missed activity details") {
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -546,14 +537,14 @@ private fun MonitoringGapsCard(gaps: List<MonitoringGapDisplayItem>) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Recorded Monitoring Gaps (${gaps.size})",
+                text = "Missed checks (${gaps.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
 
             if (gaps.isEmpty()) {
                 Text(
-                    text = "No monitoring gaps recorded in this scope.",
+                    text = "No missed checks were recorded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -566,7 +557,7 @@ private fun MonitoringGapsCard(gaps: List<MonitoringGapDisplayItem>) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "• ${gap.reason.displayName()} — ${gap.collector.displayName()} [${gap.recoveryState.name}]",
+                                text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(gap.reason.displayName())} · ${com.alpha.repairaudit.ui.components.friendlyStatus(gap.recoveryState.name)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
@@ -577,22 +568,15 @@ private fun MonitoringGapsCard(gaps: List<MonitoringGapDisplayItem>) {
                             )
                         }
                         Text(
-                            text = gap.unobservableStatement,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(gap.unobservableStatement),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                         Text(
-                            text = "Interval Knowledge: ${gap.intervalKnowledge.displayName()} | Detected: ${StandbyFormatters.formatTimestamp(gap.detectedAtEpochMillis)}${gap.durationMillis?.let { " | Duration: ${StandbyFormatters.formatDuration(it)}" } ?: ""}",
+                            text = "Noticed: ${StandbyFormatters.formatTimestamp(gap.detectedAtEpochMillis)}${gap.durationMillis?.let { " · Length: ${StandbyFormatters.formatDuration(it)}" } ?: ""}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (!gap.details.isNullOrBlank()) {
-                            Text(
-                                text = gap.details,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                     if (idx < gaps.lastIndex) {
                         HorizontalDivider()
@@ -600,6 +584,7 @@ private fun MonitoringGapsCard(gaps: List<MonitoringGapDisplayItem>) {
                 }
             }
         }
+    }
     }
 }
 
@@ -615,9 +600,9 @@ private fun MonitoringHealthPreview() {
                 operatingModeState = OperatingModeState(OperatingMode.FULL_REPAIR_SESSION, "s-health-1", 1_735_690_000_000L),
                 standbyEnabled = true,
                 canObserveFullActivity = false,
-                unobservableHeadline = "Observation Limited — Unavailable Collectors or Permission Loss",
+                unobservableHeadline = "Observation Limited — Could not check Checks or Permission Loss",
                 unobservableReasons = listOf(
-                    "Usage Stats Collector unavailable: Usage Access was revoked.",
+                    "Usage Stats Check unavailable: Usage Access was revoked.",
                     "Process Restart: Monitoring was interrupted, and the exact unobservable interval is unknown."
                 ),
                 collectorItems = listOf(
@@ -651,7 +636,7 @@ private fun MonitoringHealthPreview() {
                         baselineStatus = CapabilityStatus.GRANTED,
                         currentStatus = CapabilityStatus.DENIED,
                         lostSinceBaseline = true,
-                        reason = "Degraded from GRANTED at baseline to DENIED.",
+                        reason = "Degraded from GRANTED at starting check to DENIED.",
                         resolutionAction = PermissionResolutionAction.OPEN_USAGE_ACCESS
                     )
                 ),
@@ -660,7 +645,7 @@ private fun MonitoringHealthPreview() {
                         sourceLabel = "System delayed work (Monitoring Controller)",
                         delayMillis = 900_000L,
                         observedAtEpochMillis = 1_735_689_900_000L,
-                        details = "Doze delayed WorkManager run"
+                        details = "Doze delayed Android scheduling run"
                     )
                 ),
                 monitoringGaps = listOf(

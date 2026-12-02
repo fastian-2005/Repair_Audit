@@ -143,7 +143,7 @@ fun CredentialResetContent(
                 tint = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Owner PIN Reset",
+                text = "Change or remove your PIN",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -168,13 +168,13 @@ fun CredentialResetContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Session Evidence Preserved",
+                        text = "Your repair checks and reports stay saved",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "Changing or removing your owner PIN updates only your salted authentication verifier. Existing repair sessions, file scan baselines, timeline logs, and evidence records are never deleted or altered.",
+                        text = "Changing your PIN does not delete your repair checks or reports.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -199,7 +199,11 @@ fun CredentialResetContent(
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = uiState.successMessage,
+                        text = if (uiState.successMessage.contains("removed", ignoreCase = true)) {
+                            "PIN lock is off. Your repair checks and reports are still here."
+                        } else {
+                            "Your PIN was updated. Your repair checks and reports are still here."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -220,12 +224,12 @@ fun CredentialResetContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "No Owner PIN Is Currently Active",
+                        text = "No PIN set yet",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Create an owner PIN to protect repair baselines, session controls, and audit reports.",
+                        text = "Create a PIN to protect your repair checks and reports.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -234,7 +238,7 @@ fun CredentialResetContent(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Create Owner PIN")
+                        Text("Create App PIN")
                     }
                     OutlinedButton(
                         onClick = onDoneClick,
@@ -255,13 +259,13 @@ fun CredentialResetContent(
             FilterChip(
                 selected = uiState.mode == CredentialResetMode.CHANGE_PIN,
                 onClick = { onModeSelected(CredentialResetMode.CHANGE_PIN) },
-                label = { Text("Change to New PIN") },
+                label = { Text("Change PIN") },
                 modifier = Modifier.weight(1f)
             )
             FilterChip(
                 selected = uiState.mode == CredentialResetMode.REMOVE_PIN,
                 onClick = { onModeSelected(CredentialResetMode.REMOVE_PIN) },
-                label = { Text("Remove PIN Lock") },
+                label = { Text("Remove PIN") },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -285,7 +289,8 @@ fun CredentialResetContent(
                         )
                     }
                     Text(
-                        text = uiState.generalError
+                        text = uiState.generalError?.let { com.alpha.repairaudit.ui.components.consumerCopy(it) }
+                            ?: "Please wait before trying again."
                             ?: "Retry delay active (${uiState.remainingBlockSeconds}s).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer
@@ -297,8 +302,8 @@ fun CredentialResetContent(
         OutlinedTextField(
             value = uiState.currentPin,
             onValueChange = onCurrentPinChanged,
-            label = { Text("Current Owner PIN") },
-            placeholder = { Text("Verify identity first") },
+            label = { Text("Current App PIN") },
+            placeholder = { Text("Enter your current PIN") },
             singleLine = true,
             enabled = !uiState.isSubmitting && !uiState.isBlocked,
             isError = uiState.currentPinError != null,
@@ -335,7 +340,7 @@ fun CredentialResetContent(
             OutlinedTextField(
                 value = uiState.newPin,
                 onValueChange = onNewPinChanged,
-                label = { Text("New Owner PIN") },
+                label = { Text("New App PIN") },
                 placeholder = { Text("${PinValidator.MIN_PIN_LENGTH}–${PinValidator.MAX_PIN_LENGTH} digits") },
                 singleLine = true,
                 enabled = !uiState.isSubmitting && !uiState.isBlocked,
@@ -368,7 +373,7 @@ fun CredentialResetContent(
             OutlinedTextField(
                 value = uiState.confirmNewPin,
                 onValueChange = onConfirmNewPinChanged,
-                label = { Text("Confirm New Owner PIN") },
+                label = { Text("Confirm New App PIN") },
                 placeholder = { Text("Re-enter new PIN") },
                 singleLine = true,
                 enabled = !uiState.isSubmitting && !uiState.isBlocked,
@@ -417,7 +422,7 @@ fun CredentialResetContent(
                 } else if (uiState.isBlocked) {
                     Text("Wait ${uiState.remainingBlockSeconds}s")
                 } else {
-                    Text("Verify & Save New PIN")
+                    Text("Save new PIN")
                 }
             }
         } else {
@@ -439,7 +444,7 @@ fun CredentialResetContent(
                         onCheckedChange = onAcknowledgeRemoveChanged
                     )
                     Text(
-                        text = "I understand removing PIN lock leaves the app unlocked until a new PIN is created. Stored repair sessions and evidence will remain intact.",
+                        text = "Without a PIN, anyone who can open the app can view your repair checks and reports.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -469,7 +474,7 @@ fun CredentialResetContent(
                 } else if (uiState.isBlocked) {
                     Text("Wait ${uiState.remainingBlockSeconds}s")
                 } else {
-                    Text("Verify & Remove Owner PIN")
+                    Text("Remove PIN")
                 }
             }
         }

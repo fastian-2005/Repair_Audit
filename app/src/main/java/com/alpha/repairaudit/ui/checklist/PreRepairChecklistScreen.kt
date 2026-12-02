@@ -132,7 +132,7 @@ fun PreRepairChecklistContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Verify permissions, scope, standby/session state, and external baseline receipt before handing the phone to a technician.",
+                    text = "Before handing over your phone, check access, confirm your selected folders and save a copy of your starting record.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -160,7 +160,7 @@ fun PreRepairChecklistContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp)
@@ -170,30 +170,30 @@ fun PreRepairChecklistContent(
 
         // 1. Permission Readiness
         ChecklistSectionCard(
-            title = "1. Permission Readiness",
+            title = "1. Access check",
             state = uiState.permissionReadinessState,
-            summary = uiState.permissionSummary,
-            actionLabel = "Review & Resolve Permissions",
+            summary = com.alpha.repairaudit.ui.components.consumerCopy(uiState.permissionSummary),
+            actionLabel = "Review and allow access",
             onActionClick = onResolvePermissionsClick
         )
 
         // 2. Selected Monitoring Scope
         ChecklistSectionCard(
-            title = "2. Selected Monitoring Scope",
+            title = "2. What to check",
             state = uiState.scopeState,
-            summary = uiState.scopeSummary,
-            actionLabel = "Configure SAF Folders",
+            summary = com.alpha.repairaudit.ui.components.consumerCopy(uiState.scopeSummary),
+            actionLabel = "Choose folders",
             onActionClick = onConfigureSafFoldersClick,
-            secondaryActionLabel = "Configure MediaStore Scope",
+            secondaryActionLabel = "Choose photos and videos",
             onSecondaryActionClick = onConfigureMediaStoreClick
         )
 
         // 3. Standby & Session Status
         ChecklistSectionCard(
-            title = "3. Standby & Repair Session Status",
+            title = "3. Background checks and repair check",
             state = uiState.standbyAndSessionState,
-            summary = uiState.standbyAndSessionSummary,
-            extraNote = "Acknowledging permission or scope warnings does not replace an ACTIVE repair session with a complete selected-scope baseline. Full-session file scanning does not run during Lightweight standby."
+            summary = com.alpha.repairaudit.ui.components.consumerCopy(uiState.standbyAndSessionSummary),
+            extraNote = "A repair check can start only after the selected items are checked. Background checks do not check files."
         )
 
         // 4. External Baseline Receipt Reminder
@@ -218,7 +218,7 @@ fun PreRepairChecklistContent(
                         tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "4. Save Baseline Receipt Externally",
+                        text = "4. Keep a copy of your starting record",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -226,15 +226,11 @@ fun PreRepairChecklistContent(
                 }
                 Text(
                     text = buildString {
-                        append("Before handing over your phone, record or back up your baseline receipt externally (e.g., screenshot sent to a trusted device or written session & baseline ID). ")
+                        append("Before handing over your phone, save a copy of the starting report somewhere safe. ")
                         if (!uiState.currentSessionId.isNullOrBlank()) {
-                            append("Current session: ${uiState.currentSessionId}")
-                            if (!uiState.baselineScanId.isNullOrBlank()) {
-                                append(" • Baseline: ${uiState.baselineScanId}")
-                            }
-                            append(". ")
+                            append("A repair check is already in progress. ")
                         }
-                        append("An external receipt protects verification if on-device data is altered or reset during repair.")
+                        append("This gives you a copy to compare with the report after the repair.")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -248,7 +244,7 @@ fun PreRepairChecklistContent(
                         onCheckedChange = onExternalReceiptSavedChanged
                     )
                     Text(
-                        text = "I have saved or noted my baseline receipt externally.",
+                        text = "I have saved or noted my starting check receipt externally.",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -276,7 +272,7 @@ fun PreRepairChecklistContent(
                         onCheckedChange = onAcknowledgeWarningsChanged
                     )
                     Text(
-                        text = "I acknowledge the permission or scope warnings above and understand report coverage may be PARTIAL.",
+                        text = "I understand that some items may not be checked.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -292,7 +288,7 @@ fun PreRepairChecklistContent(
                 .fillMaxWidth()
                 .height(50.dp)
         ) {
-            Text("Continue to Repair Sessions")
+            Text("Continue to repair checks")
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -318,19 +314,19 @@ private fun ChecklistSectionCard(
         ChecklistItemState.READY -> ChecklistBadge(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
-            "READY",
+            "Ready",
             Icons.Default.CheckCircle
         )
         ChecklistItemState.WARNING -> ChecklistBadge(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
-            "PARTIAL / CHECK",
+            "Limited",
             Icons.Default.WarningAmber
         )
         ChecklistItemState.ATTENTION_REQUIRED -> ChecklistBadge(
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
-            "ACTION NEEDED",
+            "Action needed",
             Icons.Default.ErrorOutline
         )
     }
@@ -380,7 +376,7 @@ private fun ChecklistSectionCard(
             }
 
             Text(
-                text = summary,
+                text = com.alpha.repairaudit.ui.components.consumerCopy(summary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -437,14 +433,14 @@ private fun PreRepairChecklistPreview() {
                 permissionReadinessState = ChecklistItemState.WARNING,
                 permissionSummary = "5 available, 2 restricted, 0 optional missing.",
                 scopeState = ChecklistItemState.READY,
-                scopeSummary = "SAF folders: 2/2 usable. MediaStore: 3 full, 0 partial of 3 categories.",
+                scopeSummary = "Folder access folders: 2/2 usable. Photos and videos: 3 full, 0 partial of 3 categories.",
                 standbyAndSessionState = ChecklistItemState.READY,
                 operatingMode = OperatingMode.FULL_REPAIR_SESSION,
                 isStandbyEnabled = true,
                 currentSessionId = "session-101",
                 currentSessionStatus = SessionStatus.READY,
-                baselineScanId = "scan-baseline-101",
-                standbyAndSessionSummary = "Active Full Repair Session (session-101, status READY) with baseline scan-baseline-101.",
+                baselineScanId = "scan-starting check-101",
+                standbyAndSessionSummary = "Active Repair check (session-101, status READY) with starting check scan-starting check-101.",
                 hasSavedBaselineReceiptExternally = true,
                 acknowledgesScopeOrPermissionWarnings = true
             ),

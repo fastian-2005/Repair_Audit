@@ -44,15 +44,15 @@ fun AuthenticationDestinationScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = if (isSetup) "Configure Owner Authentication" else "Owner Verification Required",
+            text = if (isSetup) "Configure Owner Authentication" else "Unlock Repair Audit",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = if (isSetup) {
-                "Protect repair baselines, session controls, and audit reports from unauthorized changes while the device is unlocked."
+                "Protect repair starting checks, session controls, and repair reports from unauthorized changes while the device is unlocked."
             } else {
-                "Verify owner identity to access repair session controls, timelines, and audit reports."
+                "Verify owner identity to access repair session controls, timelines, and repair reports."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -75,7 +75,7 @@ fun AuthenticationDestinationScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "This route hosts the owner PIN/biometric verification flow before entering the authenticated Dashboard.",
+                    text = "This route hosts the owner PIN/biometric verification flow before entering the authenticated Home.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -87,7 +87,7 @@ fun AuthenticationDestinationScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text(if (isSetup) "Save Auth Setup & Enter Dashboard" else "Unlock & Enter Dashboard")
+            Text(if (isSetup) "Save Auth Setup & Enter Home" else "Unlock & Enter Home")
         }
 
         if (onBackClick != null) {
@@ -128,27 +128,27 @@ fun DashboardDestinationScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Audit Dashboard",
+            text = "Your phone",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Manage storage monitoring scope, verify Usage Access, configure Lightweight Standby, launch repair sessions, and review coverage reports.",
+            text = "Choose what to check, set up background checks, start a repair check, and review the results.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         RouteActionCard(
-            title = "Start Full Repair Session",
-            description = "Inspect selected monitoring scope, required permissions, and setup rules, then capture a baseline scan.",
-            actionLabel = "Full Session Setup",
+            title = "Start a repair check",
+            description = "Choose your files and apps, then save a starting record before handing over your phone.",
+            actionLabel = "Set up a repair check",
             onClick = onOpenFullSessionSetup
         )
 
         RouteActionCard(
-            title = "Lightweight Standby Status",
-            description = "View enabled/paused/disabled status, latest successful collection time, actual WorkManager delays, and recorded gaps.",
-            actionLabel = "View Standby Status",
+            title = "Background check status",
+            description = "See when background checks last ran and whether anything was missed.",
+            actionLabel = "View background checks",
             onClick = onOpenStandbyStatus
         )
 
@@ -157,41 +157,41 @@ fun DashboardDestinationScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("Standby Settings (Enable / Pause / Disable)")
+            Text("Background check settings")
         }
 
         RouteActionCard(
-            title = "Permission Readiness",
-            description = "Inspect all required permissions and capabilities, see what is available, restricted, or unavailable, and resolve gaps.",
-            actionLabel = "Check Readiness",
+            title = "Review access",
+            description = "See which checks are ready and choose what the app may access.",
+            actionLabel = "Review access",
             onClick = onOpenPermissionReadiness
         )
 
         RouteActionCard(
-            title = "Pre-Repair Handover Checklist",
-            description = "Verify readiness, monitoring scope, standby/session status, and save your baseline receipt externally before technician handover.",
-            actionLabel = "Open Checklist",
+            title = "Before handing over your phone",
+            description = "Check your files and access settings before giving your phone to a repairer.",
+            actionLabel = "Open checklist",
             onClick = onOpenPreRepairChecklist
         )
 
         RouteActionCard(
-            title = "SAF Monitored Folders",
-            description = "Manage persistent Storage Access Framework folder permissions, verify usability, and run folder enumerations.",
-            actionLabel = "Open SAF Folders",
+            title = "Folders to check",
+            description = "Choose folders that the app can check before and after repair.",
+            actionLabel = "Choose folders",
             onClick = onOpenSafFolders
         )
 
         RouteActionCard(
-            title = "MediaStore & Photo Picker",
-            description = "Configure selected media scope, handle full/limited/denied permissions, and inspect Photo Picker URI lifetimes.",
-            actionLabel = "Open MediaStore Scope",
+            title = "Photos, videos and audio",
+            description = "Choose which photos, videos and audio the app may check.",
+            actionLabel = "Choose media",
             onClick = onOpenMediaStoreAccess
         )
 
         RouteActionCard(
-            title = "Usage Access Guidance",
-            description = "Check Usage Access status and open Android settings so supported app-activity transitions can be collected.",
-            actionLabel = "Check Usage Access",
+            title = "App activity",
+            description = "Allow the app to list which apps were opened during repair. It cannot see inside those apps.",
+            actionLabel = "Allow app activity",
             onClick = onOpenUsageAccess
         )
 
@@ -200,7 +200,7 @@ fun DashboardDestinationScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("Review Capabilities & Limitations")
+            Text("What the app can check")
         }
 
         Row(
@@ -212,14 +212,14 @@ fun DashboardDestinationScreen(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Sessions")
+                Text("Repair checks")
             }
             OutlinedButton(
                 onClick = onOpenTimeline,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Timeline")
+                Text("Activity")
             }
             OutlinedButton(
                 onClick = onOpenReports,
@@ -247,13 +247,13 @@ fun TimelineDestinationScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Activity Timeline",
+            text = "Phone Activity",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = if (sessionId.isNullOrBlank()) {
-                "Displays chronological foreground app events, screen/keyguard state changes, and USB observation signals."
+                "Displays chronological open app app events, screen/phone lock state changes, and USB observation signals."
             } else {
                 "Filtered timeline for session: $sessionId"
             },
@@ -261,7 +261,7 @@ fun TimelineDestinationScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = "USB signals indicate attachment/charging/transfer-capability state only; exact files transferred over USB/MTP cannot be identified.",
+            text = "A cable connection does not confirm that files were copied.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -283,15 +283,15 @@ fun ReportsDestinationScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Audit Reports",
+            text = "Repair reports",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = if (sessionId.isNullOrBlank()) {
-                "Compare baseline vs. final file inventories within selected scope, inspect evidence gaps, and verify report coverage (FULL or PARTIAL)."
+                "See what changed, which apps were opened, and what the app could not check."
             } else {
-                "Report summary for session: $sessionId"
+                "Your repair report"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,173 +323,80 @@ fun SettingsDestinationScreen(
 ) {
     val selectedTimeout = AppLockTimeout.fromMillis(backgroundLockTimeoutMillis)
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Manage monitoring scope, Usage Access permissions, WorkManager lightweight standby preferences, and owner access controls.",
+        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Choose what to check and protect access to your reports.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-            ),
-            modifier = Modifier.fillMaxWidth()
+        com.alpha.repairaudit.ui.components.ReviewSection(
+            title = if (hasConfiguredAuth) "App lock · PIN set" else "App lock · Set a PIN"
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Owner Security & App Lock",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Owner PIN: ${if (hasConfiguredAuth) "Configured" else "Not Configured"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "Background monitoring (WorkManager standby and active repair sessions) runs independently of UI lock state.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (hasConfiguredAuth) {
-                    Text(
-                        text = "Auto-Lock After Leaving App",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    AppLockTimeout.entries.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectBackgroundLockTimeout(option.timeoutMillis) }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            RadioButton(
-                                selected = selectedTimeout == option,
-                                onClick = { onSelectBackgroundLockTimeout(option.timeoutMillis) }
-                            )
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenCredentialReset,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
+            Text("Checks continue when the app is locked.", style = MaterialTheme.typography.bodyMedium)
+            if (hasConfiguredAuth) {
+                Text("Lock after leaving the app", style = MaterialTheme.typography.titleSmall)
+                AppLockTimeout.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onSelectBackgroundLockTimeout(option.timeoutMillis) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Change or Reset Owner PIN")
+                        RadioButton(selected = selectedTimeout == option,
+                            onClick = { onSelectBackgroundLockTimeout(option.timeoutMillis) })
+                        Text(option.label, style = MaterialTheme.typography.bodyMedium)
                     }
+                }
+                OutlinedButton(onClick = onOpenCredentialReset, modifier = Modifier.fillMaxWidth()) {
+                    Text("Change or reset PIN")
+                }
+                Button(onClick = onLockApp, modifier = Modifier.fillMaxWidth()) { Text("Lock app now") }
+            } else {
+                Button(onClick = onOpenPinSetup, modifier = Modifier.fillMaxWidth()) { Text("Set up app PIN") }
+            }
+        }
 
-                    Button(
-                        onClick = onLockApp,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("Lock Session Now")
-                    }
-                } else {
-                    Button(
-                        onClick = onOpenPinSetup,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("Set Up Owner PIN")
-                    }
+        com.alpha.repairaudit.ui.components.ReviewSection(title = "Files and access", initiallyExpanded = true) {
+            Text("Choose the folders and media to check before a repair.",
+                style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onOpenSafFolders, modifier = Modifier.fillMaxWidth()) { Text("Choose folders") }
+            OutlinedButton(onClick = onOpenMediaStoreAccess, modifier = Modifier.fillMaxWidth()) {
+                Text("Choose photos, videos and audio")
+            }
+            OutlinedButton(onClick = onOpenUsageAccess, modifier = Modifier.fillMaxWidth()) {
+                Text("Allow app activity checks")
+            }
+            OutlinedButton(onClick = onOpenPermissionReadiness, modifier = Modifier.fillMaxWidth()) {
+                Text("Review access")
+            }
+        }
+
+        com.alpha.repairaudit.ui.components.ReviewSection(title = "Background checks") {
+            Text("Optional checks between repairs. Your phone may delay them.",
+                style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = onOpenStandbySettings, modifier = Modifier.fillMaxWidth()) {
+                Text("Manage background checks")
+            }
+            OutlinedButton(onClick = onOpenStandbyStatus, modifier = Modifier.fillMaxWidth()) {
+                Text("View recent checks")
+            }
+            if (onOpenMonitoringHealth != null) {
+                OutlinedButton(onClick = onOpenMonitoringHealth, modifier = Modifier.fillMaxWidth()) {
+                    Text("Review interruptions")
                 }
             }
         }
 
-        RouteActionCard(
-            title = "Lightweight Standby Mode",
-            description = "Enable, pause, or disable periodic WorkManager standby and inspect collection delays and monitoring gaps.",
-            actionLabel = "Standby Settings",
-            onClick = onOpenStandbySettings
-        )
-
-        OutlinedButton(
-            onClick = onOpenStandbyStatus,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("View Standby Status & Delays")
-        }
-
-        RouteActionCard(
-            title = "Monitored Storage Scope",
-            description = "Update SAF folder permissions or verify previously selected folders remain usable.",
-            actionLabel = "Manage SAF Folders",
-            onClick = onOpenSafFolders
-        )
-
-        OutlinedButton(
-            onClick = onOpenPermissionReadiness,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("Permission Readiness Check")
-        }
-
-        if (onOpenMonitoringHealth != null) {
-            OutlinedButton(
-                onClick = onOpenMonitoringHealth,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Monitoring Health & Gaps")
+        com.alpha.repairaudit.ui.components.ReviewSection(title = "Help and setup") {
+            OutlinedButton(onClick = onOpenCapabilities, modifier = Modifier.fillMaxWidth()) {
+                Text("What the app can check")
             }
-        }
-
-        OutlinedButton(
-            onClick = onOpenMediaStoreAccess,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("Manage MediaStore & Photo Picker Access")
-        }
-
-        OutlinedButton(
-            onClick = onOpenUsageAccess,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("Usage Access Permission & Guidance")
-        }
-
-        OutlinedButton(
-            onClick = onOpenCapabilities,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("Capabilities & Limitations")
-        }
-
-        OutlinedButton(
-            onClick = onReplayWelcome,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text("Open Welcome & Onboarding Guide")
+            OutlinedButton(onClick = onReplayWelcome, modifier = Modifier.fillMaxWidth()) {
+                Text("Open setup guide")
+            }
         }
     }
 }

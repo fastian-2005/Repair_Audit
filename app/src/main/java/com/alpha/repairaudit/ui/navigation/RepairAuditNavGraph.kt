@@ -186,7 +186,7 @@ fun RepairAuditApp(
             topBar = {
                 if (subScreenTitle != null) {
                     TopAppBar(
-                        title = { Text(subScreenTitle) },
+                        title = { Text(com.alpha.repairaudit.ui.components.consumerCopy(subScreenTitle)) },
                         navigationIcon = {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
@@ -1011,13 +1011,21 @@ private fun RepairAuditBottomBar(
                 icon = {
                     Icon(
                         imageVector = destination.icon(),
-                        contentDescription = destination.label
+                        contentDescription = consumerDestinationLabel(destination)
                     )
                 },
-                label = { Text(destination.label) }
+                label = { Text(consumerDestinationLabel(destination)) }
             )
         }
     }
+}
+
+private fun consumerDestinationLabel(destination: TopLevelDestination): String = when (destination) {
+    TopLevelDestination.DASHBOARD -> "Home"
+    TopLevelDestination.REPAIR_SESSIONS -> "Repairs"
+    TopLevelDestination.TIMELINE -> "Activity"
+    TopLevelDestination.REPORTS -> "Reports"
+    TopLevelDestination.SETTINGS -> "Settings"
 }
 
 private fun TopLevelDestination.icon(): ImageVector = when (this) {
@@ -1040,20 +1048,20 @@ private fun NavHostController.navigateToTopLevel(route: String) {
 
 internal fun resolveSubScreenTitle(currentRoute: String?): String? =
     when (currentRoute?.substringBefore('?')) {
-        RepairAuditRoute.ROUTE_SAF_FOLDERS -> "SAF Folder Scope"
-        RepairAuditRoute.ROUTE_MEDIASTORE_ACCESS -> "MediaStore & Photo Picker"
-        RepairAuditRoute.ROUTE_USAGE_ACCESS -> "Usage Access Guidance"
-        RepairAuditRoute.ROUTE_PERMISSION_READINESS -> "Permission Readiness"
-        RepairAuditRoute.ROUTE_PRE_REPAIR_CHECKLIST -> "Pre-Repair Checklist"
-        RepairAuditRoute.ROUTE_CAPABILITIES -> "Capabilities & Limitations"
+        RepairAuditRoute.ROUTE_SAF_FOLDERS -> "Folders to check"
+        RepairAuditRoute.ROUTE_MEDIASTORE_ACCESS -> "Photos, videos and audio"
+        RepairAuditRoute.ROUTE_USAGE_ACCESS -> "App activity"
+        RepairAuditRoute.ROUTE_PERMISSION_READINESS -> "Review access"
+        RepairAuditRoute.ROUTE_PRE_REPAIR_CHECKLIST -> "Before handing over"
+        RepairAuditRoute.ROUTE_CAPABILITIES -> "What the app can check"
         RepairAuditRoute.ROUTE_CREDENTIAL_RESET -> "Owner PIN Reset"
-        RepairAuditRoute.ROUTE_STANDBY_SETTINGS -> "Standby Settings"
-        RepairAuditRoute.ROUTE_STANDBY_STATUS -> "Standby Status"
-        RepairAuditRoute.ROUTE_FULL_SESSION_SETUP -> "Full Session Setup"
-        RepairAuditRoute.ROUTE_REPAIR_SESSION_DETAIL_PATTERN -> "Repair Session"
-        RepairAuditRoute.ROUTE_BASELINE_SCAN_PROGRESS_PATTERN -> "Baseline Scan Progress"
-        RepairAuditRoute.ROUTE_FILE_CHANGES_PATTERN -> "File Changes & Duplicates"
-        RepairAuditRoute.ROUTE_MONITORING_HEALTH -> "Monitoring Health"
-        RepairAuditRoute.ROUTE_EVIDENCE_DETAIL_PATTERN -> "Evidence Details"
+        RepairAuditRoute.ROUTE_STANDBY_SETTINGS -> "Background check settings"
+        RepairAuditRoute.ROUTE_STANDBY_STATUS -> "Background check status"
+        RepairAuditRoute.ROUTE_FULL_SESSION_SETUP -> "Start a repair check"
+        RepairAuditRoute.ROUTE_REPAIR_SESSION_DETAIL_PATTERN -> "Repair check"
+        RepairAuditRoute.ROUTE_BASELINE_SCAN_PROGRESS_PATTERN -> "Checking your files"
+        RepairAuditRoute.ROUTE_FILE_CHANGES_PATTERN -> "File changes"
+        RepairAuditRoute.ROUTE_MONITORING_HEALTH -> "Check status"
+        RepairAuditRoute.ROUTE_EVIDENCE_DETAIL_PATTERN -> "Change details"
         else -> null
     }

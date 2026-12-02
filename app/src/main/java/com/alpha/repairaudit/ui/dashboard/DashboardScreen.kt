@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -135,7 +134,7 @@ fun DashboardContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Audit Dashboard",
+                text = "Your phone",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -157,7 +156,7 @@ fun DashboardContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -171,11 +170,21 @@ fun DashboardContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading audit dashboard...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading your repair checks…", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
 
+        // 2. Repair-Session Status Card
+        RepairSessionSummaryCard(
+            uiState = uiState,
+            onOpenFullSessionSetup = onOpenFullSessionSetup,
+            onOpenSessionDetail = onOpenSessionDetail,
+            onOpenRepairSessions = onOpenRepairSessions,
+            onOpenFileChanges = onOpenFileChanges
+        )
+
+        com.alpha.repairaudit.ui.components.ReviewSection("Background checks and scheduling") {
         // 1. Current Operating Mode Card
         OperatingModeCard(
             modeState = uiState.operatingModeState,
@@ -190,14 +199,7 @@ fun DashboardContent(
             onOpenMonitoringHealth = { onOpenMonitoringHealth(uiState.activeOrLatestSession?.id) }
         )
 
-        // 2. Repair-Session Status Card
-        RepairSessionSummaryCard(
-            uiState = uiState,
-            onOpenFullSessionSetup = onOpenFullSessionSetup,
-            onOpenSessionDetail = onOpenSessionDetail,
-            onOpenRepairSessions = onOpenRepairSessions,
-            onOpenFileChanges = onOpenFileChanges
-        )
+        }
 
         // 3. Monitoring Readiness & Health Card
         MonitoringReadinessSummaryCard(
@@ -228,7 +230,7 @@ fun DashboardContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Scope, Permissions & Reports",
+                    text = "Choose what to check",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -241,14 +243,14 @@ fun DashboardContent(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("SAF Folders")
+                        Text("Folders")
                     }
                     OutlinedButton(
                         onClick = onOpenMediaStoreAccess,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("MediaStore")
+                        Text("Photos and videos")
                     }
                 }
                 Row(
@@ -260,7 +262,7 @@ fun DashboardContent(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Usage Access")
+                        Text("App activity")
                     }
                     OutlinedButton(
                         onClick = { onOpenReports(uiState.activeOrLatestSession?.id) },
@@ -275,7 +277,7 @@ fun DashboardContent(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Review Capabilities & Limitations")
+                    Text("What the app can check")
                 }
             }
         }
@@ -298,30 +300,30 @@ private fun OperatingModeCard(
         OperatingMode.FULL_REPAIR_SESSION -> {
             val scanSummary = when {
                 configuredPeriodicIntervalMinutes == null ->
-                    "Periodic file scans: Baseline & Final only."
+                    "Files are checked before and after repair."
                 scheduleStatus?.periodicFileScanWork?.isScheduled == true ->
-                    "Periodic file scan WorkManager job: ${scheduleStatus.periodicFileScanWork.stateLabel} (every ${configuredPeriodicIntervalMinutes}m)."
+                    "Files are also checked every $configuredPeriodicIntervalMinutes minutes."
                 scheduleStatus != null ->
-                    "Periodic file scan configured (${configuredPeriodicIntervalMinutes}m), WorkManager status: ${scheduleStatus.periodicFileScanWork.stateLabel}."
+                    "Repeat file checks are not running."
                 else ->
-                    "Periodic file scan interval: ${configuredPeriodicIntervalMinutes}m."
+                    "Files are checked every $configuredPeriodicIntervalMinutes minutes."
             }
             val statusSummary = when (sessionStatus) {
                 SessionStatus.ACTIVE ->
-                    "Monitoring is active for session ${modeState.sessionId}."
+                    "Your repair check is running."
                 SessionStatus.INTERRUPTED ->
-                    "Session ${modeState.sessionId} is interrupted; missed activity was not reconstructed."
+                    "Some checks stopped. Missed activity is not guessed."
                 SessionStatus.AWAITING_FINAL_SCAN ->
-                    "Ongoing monitoring has stopped; the final scan/report is pending."
+                    "The final file check and report are being prepared."
                 SessionStatus.READY ->
-                    "The complete baseline is saved; session activation is being finalized. Ongoing monitoring has not started yet."
+                    "Your starting check is saved. Your repair check is starting."
                 SessionStatus.PREPARING ->
-                    "Baseline preparation is incomplete. Ongoing monitoring has not started."
+                    "Your starting check is not finished yet. Phone activity is not being checked."
                 else ->
-                    "Session state is unavailable. Do not assume monitoring is active."
+                    "Repair check status is not available."
             }
             Quad(
-                if (sessionStatus == SessionStatus.ACTIVE) "Full Repair Session" else "Full Session Status",
+                if (sessionStatus == SessionStatus.ACTIVE) "Repair check" else "Repair check status",
                 "$statusSummary $scanSummary",
                 MaterialTheme.colorScheme.primaryContainer,
                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -331,16 +333,16 @@ private fun OperatingModeCard(
             val standbyWork = scheduleStatus?.standbyWork
             val desc = when {
                 standbyWork != null && !standbyWork.isScheduled ->
-                    "Standby mode preference is active, but WorkManager periodic job is NOT scheduled (${standbyWork.stateLabel})."
+                    "Background checks are turned on but are not running."
                 standbyWork != null && hasVerifiedStandbyCollection ->
-                    "WorkManager periodic standby is scheduled (${standbyWork.stateLabel}) and actively collecting."
+                    "Background checks are running."
                 standbyWork != null ->
-                    "WorkManager periodic standby is scheduled (${standbyWork.stateLabel}); awaiting first verified collection."
+                    "Waiting for the first background check."
                 else ->
-                    "Lightweight standby mode is selected."
+                    "Background checks mode is selected."
             }
             Quad(
-                "Lightweight Standby",
+                "Background checks",
                 desc,
                 MaterialTheme.colorScheme.secondaryContainer,
                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -364,7 +366,7 @@ private fun OperatingModeCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Operating Mode: $modeLabel",
+                text = "Current checks: $modeLabel",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = onBadgeColor
@@ -388,14 +390,14 @@ private fun OperatingModeCard(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Health")
+                    Text("Check status")
                 }
                 OutlinedButton(
                     onClick = onOpenStandbyStatus,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Standby")
+                    Text("Background checks")
                 }
                 OutlinedButton(
                     onClick = onOpenStandbySettings,
@@ -437,7 +439,7 @@ private fun RepairSessionSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Repair-Session Status",
+                    text = "Repair check",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -451,7 +453,7 @@ private fun RepairSessionSummaryCard(
                     }
                     Surface(color = chipColor, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = presentation.badgeLabel,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(presentation.badgeLabel),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = textColor,
@@ -463,7 +465,7 @@ private fun RepairSessionSummaryCard(
 
             if (session == null || presentation == null) {
                 Text(
-                    text = "No repair sessions created yet. Configure your storage scope, run the pre-repair checklist, and capture a baseline before device handover.",
+                    text = "Getting a repair? Choose what to check, then save a starting record before handing over your phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -472,21 +474,21 @@ private fun RepairSessionSummaryCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Start Full Repair Session")
+                    Text("Start repair check")
                 }
             } else {
                 Text(
-                    text = presentation.headline,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(presentation.headline),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = presentation.description,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(presentation.description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Session ID: ${session.id} | Started: ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis ?: session.createdAtEpochMillis)}",
+                    text = "Started: ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis ?: session.createdAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -499,7 +501,7 @@ private fun RepairSessionSummaryCard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Session Detail")
+                        Text("View repair check")
                     }
                     if (onOpenFileChanges != null && !session.baselineScanId.isNullOrBlank()) {
                         OutlinedButton(
@@ -520,14 +522,14 @@ private fun RepairSessionSummaryCard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("All Sessions")
+                        Text("Past repair checks")
                     }
                     OutlinedButton(
                         onClick = onOpenFullSessionSetup,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("New Session")
+                        Text("Start a new repair check")
                     }
                 }
             }
@@ -543,92 +545,38 @@ private fun MonitoringReadinessSummaryCard(
     onOpenPreRepairChecklist: () -> Unit
 ) {
     val readinessLabel = when (uiState.readinessLevel) {
-        ReadinessLevel.READY_FULL -> "Ready (Full Selected Capabilities)"
-        ReadinessLevel.READY_WITH_RESTRICTIONS -> "Ready With Restrictions"
-        ReadinessLevel.ACTION_REQUIRED -> "Action Required"
+        ReadinessLevel.READY_FULL -> "Ready to start"
+        ReadinessLevel.READY_WITH_RESTRICTIONS -> "Some checks are limited"
+        ReadinessLevel.ACTION_REQUIRED -> "Access needed"
     }
-
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Monitoring Readiness & Health",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Readiness: $readinessLabel",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Granted: ${uiState.grantedCapabilityCount} | Restricted: ${uiState.restrictedCapabilityCount} | Missing Critical: ${uiState.missingCriticalCapabilityCount}",
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (uiState.missingCriticalTitles.isNotEmpty()) {
-                Text(
-                    text = "Needs attention: ${uiState.missingCriticalTitles.joinToString(", ")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Before you start", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold)
+            Text(readinessLabel, style = MaterialTheme.typography.bodyLarge)
+            if (uiState.missingCriticalCapabilityCount > 0) {
+                Text("${uiState.missingCriticalCapabilityCount} required checks need access. Review them before starting.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
             if (!uiState.unobservableWarning.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.WarningAmber,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "${uiState.unobservableWarning} (Unavailable collectors: ${uiState.unavailableCollectorCount}, Gaps: ${uiState.activeGapCount})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
+                Text(com.alpha.repairaudit.ui.components.consumerCopy(uiState.unobservableWarning),
+                    style = MaterialTheme.typography.bodyMedium)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onOpenPermissionReadiness,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Readiness")
-                }
-                OutlinedButton(
-                    onClick = onOpenMonitoringHealth,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Health")
-                }
-                OutlinedButton(
-                    onClick = onOpenPreRepairChecklist,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Checklist")
+            Button(onClick = onOpenPermissionReadiness, modifier = Modifier.fillMaxWidth()) {
+                Text("Review access")
+            }
+            OutlinedButton(onClick = onOpenMonitoringHealth, modifier = Modifier.fillMaxWidth()) {
+                Text("Check status")
+            }
+            OutlinedButton(onClick = onOpenPreRepairChecklist, modifier = Modifier.fillMaxWidth()) {
+                Text("Before handing over")
+            }
+            com.alpha.repairaudit.ui.components.ReviewSection("Check summary") {
+                Text("Ready: ${uiState.grantedCapabilityCount} · Limited: ${uiState.restrictedCapabilityCount} · Not available: ${uiState.unavailableCollectorCount} · Missed checks: ${uiState.activeGapCount}")
+                if (uiState.missingCriticalTitles.isNotEmpty()) {
+                    Text(uiState.missingCriticalTitles.joinToString(", ") {
+                        com.alpha.repairaudit.ui.components.consumerCopy(it)
+                    })
                 }
             }
         }
@@ -654,15 +602,15 @@ private fun RecentActivityCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Important Recent Activity (${uiState.recentActivity.size})",
+                text = "Recent activity (${uiState.recentActivity.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = if (uiState.activeOrLatestSession != null) {
-                    "Scoped to repair session ${uiState.activeOrLatestSession.id}. Standby history is kept separate from session evidence."
+                    "Showing this repair check. Background checks are kept separate."
                 } else {
-                    "Scoped to Lightweight Standby history only (separate from repair-session evidence windows)."
+                    "Showing background checks only. These are kept separate from repair checks."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -670,7 +618,7 @@ private fun RecentActivityCard(
 
             if (uiState.recentActivity.isEmpty()) {
                 Text(
-                    text = "No recent app events, file changes, USB signals, or monitoring gaps recorded in the current scope.",
+                    text =                     "No recent app activity, file changes, cable connections, or missed checks.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -706,7 +654,7 @@ private fun RecentActivityCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "[${item.category.label}] ${item.title}",
+                                text = "${com.alpha.repairaudit.ui.components.consumerCopy(item.category.label)} · ${com.alpha.repairaudit.ui.components.consumerCopy(item.title)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (item.requiresAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -718,7 +666,7 @@ private fun RecentActivityCard(
                             )
                         }
                         Text(
-                            text = item.summary,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(item.summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -755,7 +703,7 @@ private fun RecentActivityCard(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Full Timeline")
+                    Text("All activity")
                 }
                 val session = uiState.activeOrLatestSession
                 if (onOpenFileChanges != null && session != null && !session.baselineScanId.isNullOrBlank()) {
@@ -803,7 +751,7 @@ private fun DashboardPreview() {
                     DashboardRecentActivityItem(
                         id = "1",
                         category = RecentActivityCategory.APP_ACTIVITY,
-                        title = "Settings — Moved to Foreground",
+                        title = "Settings — Moved to Apps opened",
                         summary = "com.android.settings (Watched)",
                         timestampEpochMillis = 1_735_690_000_000L,
                         requiresAttention = true
@@ -811,7 +759,7 @@ private fun DashboardPreview() {
                     DashboardRecentActivityItem(
                         id = "2",
                         category = RecentActivityCategory.MONITORING_GAP,
-                        title = "WorkManager Delay (Monitoring Controller)",
+                        title = "Android scheduling Delay (Monitoring Controller)",
                         summary = "Delayed 12 minutes by system Doze",
                         timestampEpochMillis = 1_735_689_500_000L,
                         requiresAttention = true

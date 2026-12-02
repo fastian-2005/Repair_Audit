@@ -92,7 +92,7 @@ fun ActivityTimelineContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Activity Timeline",
+                text = "Phone activity",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -108,7 +108,7 @@ fun ActivityTimelineContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -122,7 +122,7 @@ fun ActivityTimelineContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading activity timeline...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading phone activity...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -141,9 +141,9 @@ fun ActivityTimelineContent(
                     label = {
                         Text(
                             if (option == TimelineScopeOption.SESSION && uiState.activeSession != null) {
-                                "Session (${uiState.activeSession.id.take(10)})"
+                                "Current repair"
                             } else {
-                                option.label
+                                com.alpha.repairaudit.ui.components.consumerCopy(option.label)
                             }
                         )
                     }
@@ -162,7 +162,7 @@ fun ActivityTimelineContent(
                 FilterChip(
                     selected = uiState.selectedFilter == filter,
                     onClick = { onSelectFilter(filter) },
-                    label = { Text(filter.label) }
+                    label = { Text(com.alpha.repairaudit.ui.components.consumerCopy(filter.label)) }
                 )
             }
         }
@@ -178,21 +178,21 @@ fun ActivityTimelineContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Apps: ${uiState.appActivityCount} | Screen/Keyguard: ${uiState.screenKeyguardCount} | USB: ${uiState.usbObservationCount} | Gaps: ${uiState.gapCount}",
+                    text = "Apps opened: ${uiState.appActivityCount} · Screen and lock: ${uiState.screenKeyguardCount} · Cable connections: ${uiState.usbObservationCount} · Missed checks: ${uiState.gapCount}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = if (uiState.hasScreenKeyguardObservations) {
-                        "Screen interactive & keyguard observations supplied by UsageEvents are included below."
+                        "Available screen and lock activity is shown below."
                     } else {
-                        "No screen/keyguard platform events are present in this scope yet (Android only reports them when exposed by UsageEvents and Usage Access is granted)."
+                        "No screen or lock activity was recorded here. Allow app activity access to make these checks available."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "USB signals indicate attachment/charging/transfer-capability state only; exact files transferred over USB/MTP cannot be identified.",
+                    text =                     "A cable connection does not confirm that files were copied.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -207,7 +207,7 @@ fun ActivityTimelineContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Lightweight Standby History Only — Stored and displayed separately from Full Repair-Session evidence windows.",
+                    text = "Activity between repairs is kept separate from repair reports.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(12.dp)
@@ -235,12 +235,12 @@ fun ActivityTimelineContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "No Matching Timeline Records",
+                        text = "No activity recorded",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "No activity events, USB signals, or monitoring gaps were recorded for the selected scope and filter.",
+                        text = "Nothing was recorded for this view. Try another filter or check that activity access is allowed.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -259,10 +259,18 @@ fun ActivityTimelineContent(
                         is TimelineEntry.PackageEvent -> Card {
                             Column(Modifier.padding(16.dp)) {
                                 val e = entry.event
-                                Text("${e.type}: ${(e.after ?: e.before)?.appLabel ?: e.packageName}")
-                                Text(e.packageName)
-                                Text("Version: ${e.before?.versionName ?: "unknown"}/${e.before?.versionCode ?: "unknown"} -> ${e.after?.versionName ?: "unknown"}/${e.after?.versionCode ?: "unknown"}")
-                                Text("${e.classification} | ${if (e.eventAtEpochMillis == null) "Event time unknown; comparison at" else "Broadcast received at"} ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)}")
+                                val action = when (e.type) {
+                                    com.alpha.repairaudit.core.model.PackageChangeType.APP_INSTALLED -> "App installed"
+                                    com.alpha.repairaudit.core.model.PackageChangeType.APP_UNINSTALLED -> "App removed"
+                                    com.alpha.repairaudit.core.model.PackageChangeType.APP_UPDATED -> "App updated"
+                                    com.alpha.repairaudit.core.model.PackageChangeType.APP_COMPONENTS_CHANGED -> "App settings changed"
+                                }
+                                Text(action, style = MaterialTheme.typography.titleMedium)
+                                Text(com.alpha.repairaudit.ui.components.friendlyAppName(
+                                    (e.after ?: e.before)?.appLabel,
+                                    e.packageName
+                                ))
+                                Text(if (e.eventAtEpochMillis == null) "Found during the file check; time unknown" else SessionFormatters.formatTimestamp(entry.timestampEpochMillis))
                             }
                         }
                         is TimelineEntry.AppEvent -> AppActivityCard(entry = entry)
@@ -298,7 +306,8 @@ private fun AppActivityCard(entry: TimelineEntry.AppEvent) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = entry.appLabel,
+                    text = if (entry.isScreenOrKeyguardEvent) "Phone screen" else
+                        com.alpha.repairaudit.ui.components.friendlyAppName(entry.appLabel, entry.packageName),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -312,7 +321,12 @@ private fun AppActivityCard(entry: TimelineEntry.AppEvent) {
                     }
                 ) {
                     Text(
-                        text = entry.eventTypeLabel,
+                        text = when {
+                            entry.isScreenOrKeyguardEvent -> "Screen or lock changed"
+                            entry.eventType == AppActivityType.FOREGROUND -> "App opened"
+                            entry.eventType == AppActivityType.BACKGROUND -> "App closed or left"
+                            else -> "App activity"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (entry.isScreenOrKeyguardEvent) {
                             MaterialTheme.colorScheme.onSecondary
@@ -324,21 +338,7 @@ private fun AppActivityCard(entry: TimelineEntry.AppEvent) {
                 }
             }
 
-            Text(
-                text = "Package: ${entry.packageName} | Type: ${entry.eventType.name}${entry.platformEventType?.let { " (platform=$it)" } ?: ""}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Event Time: ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)} | Collected: ${SessionFormatters.formatTimestamp(entry.collectedAtEpochMillis)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "${entry.classification.name} • ${if (entry.wasWatched) "Watched App" else "Unwatched / System"} • ${entry.source.name}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(SessionFormatters.formatTimestamp(entry.timestampEpochMillis), style = MaterialTheme.typography.bodySmall)
             EvidenceClassificationBadge(classification = entry.classification, compact = true)
         }
     }
@@ -346,100 +346,23 @@ private fun AppActivityCard(entry: TimelineEntry.AppEvent) {
 
 @Composable
 private fun UsbObservationCard(entry: TimelineEntry.UsbEvent) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                EvidenceClassificationBadge(classification = entry.classification, compact = true)
-            }
-            Text(
-                text = "Observed: ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)} | Collected: ${SessionFormatters.formatTimestamp(entry.collectedAtEpochMillis)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium
-            )
-            Text("Experimental modes: ${entry.modeCapability}. MTP/PTP are detected modes, not proof that files were copied.")
-            Text("Configured: ${entry.configured ?: "Unknown"} | ADB: ${entry.adbEnabled ?: "Unknown"} | MTP: ${entry.mtpEnabled ?: "Unknown"} | PTP: ${entry.ptpEnabled ?: "Unknown"}")
-            val flags = listOfNotNull(
-                entry.usbPowerPresent?.let { "Power: ${if (it) "Present" else "Absent"}" },
-                entry.mtpEnabled?.let { "Experimental MTP flag: ${if (it) "True" else "False"}" },
-                entry.ptpEnabled?.let { "Experimental PTP flag: ${if (it) "True" else "False"}" }
-            ).joinToString(" | ")
-            if (flags.isNotBlank()) {
-                Text(
-                    text = flags,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (!entry.details.isNullOrBlank()) {
-                Text(
-                    text = entry.details,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    val message = com.alpha.repairaudit.ui.components.usbMessage(entry.connectionState, entry.mtpEnabled, entry.ptpEnabled)
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(message.title, style = MaterialTheme.typography.titleLarge)
+            Text(message.description, style = MaterialTheme.typography.bodyMedium)
+            Text(SessionFormatters.formatTimestamp(entry.collectedAtEpochMillis), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 @Composable
 private fun TimelineGapCard(entry: TimelineEntry.GapEvent) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Monitoring Gap: ${entry.reason.displayName()} (${entry.collector.displayName()})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                EvidenceClassificationBadge(
-                    classification = EvidenceClassification.UNAVAILABLE,
-                    compact = true
-                )
-            }
-            Text(
-                text = "Time: ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)} | End: ${SessionFormatters.formatTimestamp(entry.endedAtEpochMillis)} | ${entry.intervalKnowledge.displayName()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Text(
-                text = "Recovery State: ${entry.recoveryState.name}${entry.details?.let { " — $it" } ?: ""}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Some activity was missed", style = MaterialTheme.typography.titleMedium)
+            Text("The app could not record activity during this period. Missing activity cannot be reconstructed.")
+            Text("Recorded: ${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)}")
         }
     }
 }
@@ -469,12 +392,12 @@ private fun PreSessionStandbyContextCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Pre-Session Standby Context (${standbyEntries.size})",
+                        text = "Earlier phone activity (${standbyEntries.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Lightweight standby records before ${SessionFormatters.formatTimestamp(sessionWindowStartEpochMillis)} — excluded from the repair-session evidence window.",
+                        text = "Background checks before ${SessionFormatters.formatTimestamp(sessionWindowStartEpochMillis)}. These are kept separate from your repair check.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -488,13 +411,18 @@ private fun PreSessionStandbyContextCard(
             if (expanded && standbyEntries.isNotEmpty()) {
                 standbyEntries.take(10).forEach { entry ->
                     val label = when (entry) {
-                        is TimelineEntry.PackageEvent -> entry.event.type.name
+                        is TimelineEntry.PackageEvent -> when (entry.event.type) {
+                            com.alpha.repairaudit.core.model.PackageChangeType.APP_INSTALLED -> "App installed"
+                            com.alpha.repairaudit.core.model.PackageChangeType.APP_UNINSTALLED -> "App removed"
+                            com.alpha.repairaudit.core.model.PackageChangeType.APP_UPDATED -> "App updated"
+                            com.alpha.repairaudit.core.model.PackageChangeType.APP_COMPONENTS_CHANGED -> "App settings changed"
+                        }
                         is TimelineEntry.AppEvent -> "${entry.appLabel} — ${entry.eventTypeLabel}"
                         is TimelineEntry.UsbEvent -> entry.title
-                        is TimelineEntry.GapEvent -> "Standby Gap: ${entry.reason.displayName()}"
+                        is TimelineEntry.GapEvent -> "A background check was missed"
                     }
                     Text(
-                        text = "• [STANDBY CONTEXT] $label (${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)})",
+                        text = "• $label (${SessionFormatters.formatTimestamp(entry.timestampEpochMillis)})",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -524,7 +452,7 @@ private fun ActivityTimelinePreview() {
                         packageName = "com.android.settings",
                         appLabel = "Settings",
                         eventType = AppActivityType.FOREGROUND,
-                        eventTypeLabel = "Moved to Foreground",
+                        eventTypeLabel = "Moved to Apps opened",
                         platformEventType = ActivityTimelineViewModel.PLATFORM_EVENT_ACTIVITY_RESUMED,
                         isScreenOrKeyguardEvent = false,
                         wasWatched = true,
@@ -536,9 +464,9 @@ private fun ActivityTimelinePreview() {
                         timestampEpochMillis = 1_735_690_005_000L,
                         collectedAtEpochMillis = 1_735_690_015_000L,
                         packageName = "android",
-                        appLabel = "Android System (Screen / Keyguard)",
+                        appLabel = "Android System (Screen / Phone lock)",
                         eventType = AppActivityType.OTHER,
-                        eventTypeLabel = "Keyguard Hidden (Unlocked)",
+                        eventTypeLabel = "Phone lock Hidden (Unlocked)",
                         platformEventType = ActivityTimelineViewModel.PLATFORM_EVENT_KEYGUARD_HIDDEN,
                         isScreenOrKeyguardEvent = true,
                         wasWatched = false,

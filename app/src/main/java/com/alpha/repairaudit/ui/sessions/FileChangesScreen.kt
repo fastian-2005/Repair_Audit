@@ -119,7 +119,7 @@ fun FileChangesContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -134,7 +134,7 @@ fun FileChangesContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -149,7 +149,7 @@ fun FileChangesContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Latest scan (${cancelled.type.name}) was CANCELLED at ${SessionFormatters.formatTimestamp(cancelled.endedAtEpochMillis)} and is not treated as a complete inventory. ${cancelled.details ?: ""}".trim(),
+                    text = "The last check stopped on ${SessionFormatters.formatTimestamp(cancelled.endedAtEpochMillis)}. Some items may not have been checked.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -163,7 +163,7 @@ fun FileChangesContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Analyzing scanned file inventories...", style = MaterialTheme.typography.bodyMedium)
+                Text("Reviewing checked files...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -182,7 +182,7 @@ fun FileChangesContent(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Running Incremental Periodic Scan...")
+                    Text("Running another file check...")
                 } else {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -190,7 +190,7 @@ fun FileChangesContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Run Incremental Periodic Scan Now")
+                    Text("Check files again")
                 }
             }
         }
@@ -229,12 +229,12 @@ fun FileChangesContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "No Completed Scan Available Yet",
+                        text = "No completed check yet",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Complete the baseline scan (and subsequent periodic or final scans) to review additions, removals, modifications, likely moves, and duplicate files.",
+                        text = "Finish the starting check to see which files were added, removed, changed, or moved.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -339,7 +339,7 @@ fun FileChangesContent(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Back to Session Status")
+            Text("Back to repair check")
         }
     }
 }
@@ -387,12 +387,12 @@ private fun IncrementalStatsCard(stats: IncrementalScanStats) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Incremental Scan Efficiency",
+                text = "Files checked",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Evaluated ${stats.totalEvaluated} file(s): reused ${stats.reusedHashCount} verified hash(es), hashed ${stats.rehashedNewFileCount} new, ${stats.rehashedMetadataOrTimestampChangedCount} changed, ${stats.retriedPriorFailureCount} retried.",
+                text = "${stats.totalEvaluated} items checked. ${stats.rehashedNewFileCount} new items checked and ${stats.retriedPriorFailureCount} tried again.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -413,7 +413,7 @@ private fun AnalysisSummaryCard(analysis: FileAuditAnalysisResult) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Comparison Scope: ${analysis.comparisonScanType.name}",
+                text = "Compared: ${SessionFormatters.formatTimestamp(analysis.comparedAtEpochMillis)}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -422,28 +422,14 @@ private fun AnalysisSummaryCard(analysis: FileAuditAnalysisResult) {
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                text = "Baseline: ${analysis.baselineScanId}",
-                style = MaterialTheme.typography.bodySmall
-            )
-            analysis.previousScanId?.let { prev ->
-                Text(
-                    text = "Previous Scan: $prev",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text(
-                text = "Latest Scan: ${analysis.comparisonScanId}",
-                style = MaterialTheme.typography.bodySmall
-            )
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text(
-                text = "Inferred Added: ${analysis.additions.size} | Inferred Removed: ${analysis.likelyRemovedCount} | Access Lost: ${analysis.accessLostCount} | Modified: ${analysis.modifications.size} | Likely Moved/Renamed: ${analysis.likelyMovesOrRenames.size} | Duplicate Groups: ${analysis.duplicateGroups.size}",
+                text = "Added: ${analysis.additions.size} · Possibly removed: ${analysis.likelyRemovedCount} · Changed: ${analysis.modifications.size} · Possibly moved: ${analysis.likelyMovesOrRenames.size} · Could not check: ${analysis.accessLostCount}",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = "Screenshots/Recordings: ${analysis.screenshotOrRecordingFindings.size} | Downloads/APKs: ${analysis.downloadOrApkFindings.size} | Unavailable Items: ${analysis.unavailableItems.size}",
+                text = "Pictures or videos: ${analysis.screenshotOrRecordingFindings.size} · Downloads or apps: ${analysis.downloadOrApkFindings.size} · Could not check: ${analysis.unavailableItems.size}",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(
@@ -480,9 +466,9 @@ private fun UnavailableItemsCard(
     findings: List<FileChangeFinding>,
     onOpenFinding: ((String) -> Unit)?
 ) {
-    SectionCard(title = "Unavailable / Unreadable Items (${items.size})") {
+    SectionCard(title = "Items that could not be checked (${items.size})") {
         Text(
-            text = "Access/hash status preserved without treating unreadable files as deleted.",
+            text = "An item that could not be checked is not counted as deleted.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -498,7 +484,7 @@ private fun UnavailableItemsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "[${notice.accessStatus.name} / ${notice.hashStatus.name}] ${notice.item.displayName ?: notice.item.id}",
+                        text = "${notice.item.displayName ?: "Unnamed item"} · Could not check",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error,
@@ -507,16 +493,16 @@ private fun UnavailableItemsCard(
                     EvidenceClassificationBadge(EvidenceClassification.UNAVAILABLE, compact = true)
                 }
                 Text(
-                    text = "Location: ${notice.location}",
+                    text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(notice.location)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Observed: ${SessionFormatters.formatTimestamp(notice.item.scannedAtEpochMillis)} | File modified: ${SessionFormatters.formatTimestamp(notice.item.modifiedAtEpochMillis)} | Compared: ${SessionFormatters.formatTimestamp(comparedAt)}",
+                    text = "Last changed: ${SessionFormatters.formatTimestamp(notice.item.modifiedAtEpochMillis)} · Compared: ${SessionFormatters.formatTimestamp(comparedAt)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = notice.explanation,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(notice.explanation),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -536,7 +522,7 @@ private fun ScreenshotsAndRecordingsCard(
 ) {
     SectionCard(title = "Screenshots & Screen Recordings (${findings.size})") {
         Text(
-            text = "Inferred from newly appearing files inside the monitored scope (not live screen recording).",
+            text = "These may be pictures or videos added during the repair. They do not show what was on screen.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -553,7 +539,7 @@ private fun ScreenshotsAndRecordingsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "[${finding.artifactType.name}] ${finding.item.displayName ?: finding.item.id}",
+                        text = finding.item.displayName ?: "Unnamed item",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -561,16 +547,16 @@ private fun ScreenshotsAndRecordingsCard(
                     EvidenceClassificationBadge(EvidenceClassification.INFERRED, compact = true)
                 }
                 Text(
-                    text = "Location: ${finding.location}",
+                    text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(finding.location)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "File modified: ${SessionFormatters.formatTimestamp(finding.item.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(finding.item.scannedAtEpochMillis)}",
+                    text = "Last changed: ${SessionFormatters.formatTimestamp(finding.item.modifiedAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Signals: ${finding.matchedSignals.joinToString(", ")}",
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -602,7 +588,7 @@ private fun DownloadsAndApksCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "[${finding.artifactType.name}] ${finding.item.displayName ?: finding.item.id}",
+                        text = finding.item.displayName ?: "Unnamed item",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f)
@@ -610,16 +596,16 @@ private fun DownloadsAndApksCard(
                     EvidenceClassificationBadge(EvidenceClassification.INFERRED, compact = true)
                 }
                 Text(
-                    text = "Location: ${finding.location}",
+                    text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(finding.location)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "File modified: ${SessionFormatters.formatTimestamp(finding.item.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(finding.item.scannedAtEpochMillis)}",
+                    text = "Last changed: ${SessionFormatters.formatTimestamp(finding.item.modifiedAtEpochMillis)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Signals: ${finding.matchedSignals.joinToString(", ")}",
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -664,7 +650,7 @@ private fun AccessLostCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Access / Provider Availability Lost (${notices.size})",
+                        text = "Selected folders not available (${notices.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onErrorContainer
@@ -673,13 +659,13 @@ private fun AccessLostCard(
                 EvidenceClassificationBadge(EvidenceClassification.UNAVAILABLE, compact = true)
             }
             Text(
-                text = "Observed At: ${SessionFormatters.formatTimestamp(comparedAt)}",
+                text = "Noticed: ${SessionFormatters.formatTimestamp(comparedAt)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
             notices.forEach { notice ->
                 Text(
-                    text = "• ${notice.targetDisplayName} (${notice.targetStatus.name}): ${notice.reason}. ${notice.previouslyKnownCount} baseline item(s) marked UNAVAILABLE rather than REMOVED.",
+                    text = "• ${notice.targetDisplayName}: Could not check ${notice.previouslyKnownCount} earlier items. They are not counted as deleted.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
@@ -694,9 +680,9 @@ private fun AdditionsCard(
     findings: List<FileChangeFinding>,
     onOpenFinding: ((String) -> Unit)?
 ) {
-    SectionCard(title = "Added Files (${additions.size})") {
+    SectionCard(title = "Added files (${additions.size})") {
         if (additions.isEmpty()) {
-            Text("No new files detected within completely enumerated targets.", style = MaterialTheme.typography.bodySmall)
+            Text("No new files found in the folders that were fully checked.", style = MaterialTheme.typography.bodySmall)
         } else {
             additions.forEachIndexed { idx, add ->
                 val findingId = findFindingIdForComparisonItem(
@@ -711,7 +697,7 @@ private fun AdditionsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = add.item.displayName ?: add.item.id,
+                            text = add.item.displayName ?: "Unnamed item",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -719,16 +705,16 @@ private fun AdditionsCard(
                         EvidenceClassificationBadge(EvidenceClassification.INFERRED, compact = true)
                     }
                     Text(
-                        text = "Location: ${add.location}",
+                        text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(add.location)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Modified: ${SessionFormatters.formatTimestamp(add.item.modifiedAtEpochMillis)} | Discovered: ${SessionFormatters.formatTimestamp(add.item.scannedAtEpochMillis)}",
+                        text = "Last changed: ${SessionFormatters.formatTimestamp(add.item.modifiedAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = add.explanation,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(add.explanation),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -750,7 +736,7 @@ private fun RemovalsCard(
 ) {
     val likelyRemoved = removals.filter { it.classification == RemovalClassification.LIKELY_REMOVED }
     val unavailable = removals.filter { it.classification == RemovalClassification.ACCESS_OR_PROVIDER_UNAVAILABLE }
-    SectionCard(title = "Missing Files (${likelyRemoved.size} Inferred Removed, ${unavailable.size} Access Lost)") {
+    SectionCard(title = "Files not found (${likelyRemoved.size} possible, ${unavailable.size} could not be checked)") {
         if (removals.isEmpty()) {
             Text("No missing files detected.", style = MaterialTheme.typography.bodySmall)
         } else {
@@ -767,7 +753,7 @@ private fun RemovalsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Inferred Removed (Not Confirmed): ${rem.priorItem.displayName ?: rem.priorItem.id}",
+                            text = "Possibly removed: ${rem.priorItem.displayName ?: "Unnamed item"}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -775,11 +761,11 @@ private fun RemovalsCard(
                         EvidenceClassificationBadge(EvidenceClassification.INFERRED, compact = true)
                     }
                     Text(
-                        text = "Prior location: ${rem.priorLocation}",
+                        text = "Last seen in: ${com.alpha.repairaudit.ui.components.friendlyLocation(rem.priorLocation)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Last seen in scan: ${SessionFormatters.formatTimestamp(rem.priorItem.scannedAtEpochMillis)} | Missing detected: ${SessionFormatters.formatTimestamp(comparedAt)}",
+                        text = "Last seen: ${SessionFormatters.formatTimestamp(rem.priorItem.scannedAtEpochMillis)} · Not found: ${SessionFormatters.formatTimestamp(comparedAt)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -801,7 +787,7 @@ private fun RemovalsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Access Lost / Unavailable: ${unavail.priorItem.displayName ?: unavail.priorItem.id}",
+                            text = "Could not check: ${unavail.priorItem.displayName ?: "Unnamed item"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f)
@@ -809,11 +795,11 @@ private fun RemovalsCard(
                         EvidenceClassificationBadge(EvidenceClassification.UNAVAILABLE, compact = true)
                     }
                     Text(
-                        text = "Prior location: ${unavail.priorLocation}",
+                        text = "Last seen in: ${com.alpha.repairaudit.ui.components.friendlyLocation(unavail.priorLocation)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Last seen in scan: ${SessionFormatters.formatTimestamp(unavail.priorItem.scannedAtEpochMillis)} | Unavailable since: ${SessionFormatters.formatTimestamp(comparedAt)}",
+                        text = "Last seen: ${SessionFormatters.formatTimestamp(unavail.priorItem.scannedAtEpochMillis)} · Could not check since: ${SessionFormatters.formatTimestamp(comparedAt)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -834,7 +820,7 @@ private fun ModificationsCard(
 ) {
     SectionCard(title = "Modified Files (${modifications.size})") {
         if (modifications.isEmpty()) {
-            Text("No content or metadata modifications detected.", style = MaterialTheme.typography.bodySmall)
+            Text("No file changes were found.", style = MaterialTheme.typography.bodySmall)
         } else {
             modifications.forEachIndexed { idx, mod ->
                 val classification = if (mod.kind == ModificationKind.ACCESS_OR_HASH_DEGRADED) {
@@ -854,7 +840,11 @@ private fun ModificationsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "[${mod.kind.name}] ${mod.afterItem.displayName ?: mod.afterItem.id}",
+                            text = "${when (mod.kind) {
+                                ModificationKind.CONTENT_CHANGED -> "Changed"
+                                ModificationKind.METADATA_ONLY_CHANGED -> "File details changed"
+                                ModificationKind.ACCESS_OR_HASH_DEGRADED -> "Could not check"
+                            }}: ${mod.afterItem.displayName ?: "Unnamed item"}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -862,16 +852,16 @@ private fun ModificationsCard(
                         EvidenceClassificationBadge(classification, compact = true)
                     }
                     Text(
-                        text = "Location: ${mod.location}",
+                        text = "Folder: ${com.alpha.repairaudit.ui.components.friendlyLocation(mod.location)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Modified: ${SessionFormatters.formatTimestamp(mod.beforeItem.modifiedAtEpochMillis)} -> ${SessionFormatters.formatTimestamp(mod.afterItem.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(mod.afterItem.scannedAtEpochMillis)}",
+                        text = "Last changed: ${SessionFormatters.formatTimestamp(mod.afterItem.modifiedAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Fields: ${mod.changedFields.joinToString(", ") { it.name }} | Content verified: ${mod.contentVerified}",
+                        text = "The file changed between checks.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -907,7 +897,7 @@ private fun MovesAndRenamesCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "[${move.kind.name}] ${move.beforeLocation} -> ${move.afterLocation}",
+                            text = "Possibly moved: ${com.alpha.repairaudit.ui.components.friendlyLocation(move.beforeLocation)} → ${com.alpha.repairaudit.ui.components.friendlyLocation(move.afterLocation)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -915,12 +905,12 @@ private fun MovesAndRenamesCard(
                         EvidenceClassificationBadge(EvidenceClassification.INFERRED, compact = true)
                     }
                     Text(
-                        text = "Prior scanned: ${SessionFormatters.formatTimestamp(move.beforeItem.scannedAtEpochMillis)} | New location scanned: ${SessionFormatters.formatTimestamp(move.afterItem.scannedAtEpochMillis)} | File mtime: ${SessionFormatters.formatTimestamp(move.afterItem.modifiedAtEpochMillis)}",
+                        text = "Last seen: ${SessionFormatters.formatTimestamp(move.beforeItem.scannedAtEpochMillis)} · Found again: ${SessionFormatters.formatTimestamp(move.afterItem.scannedAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = move.explanation,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(move.explanation),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -960,7 +950,7 @@ private fun DuplicatesCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Duplicate Files by SHA-256 (${duplicateGroups.size} group(s))",
+                    text = "Possible duplicate files (${duplicateGroups.size} groups)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -968,7 +958,7 @@ private fun DuplicatesCard(
 
             if (duplicateGroups.isEmpty()) {
                 Text(
-                    text = "No files with matching SHA-256 hashes were found within the monitored scope.",
+                    text = "No duplicate files were found in the selected folders.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -998,7 +988,7 @@ private fun DuplicatesCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "SHA-256: ${group.sha256.take(16)}... (${group.entries.size} copies, ${group.sizeBytes ?: 0L} bytes)",
+                                    text = "${group.entries.size} matching copies · ${group.sizeBytes?.let { "$it bytes" } ?: "Size not known"}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f)
@@ -1007,11 +997,11 @@ private fun DuplicatesCard(
                             }
                             group.entries.forEach { entry ->
                                 Text(
-                                    text = "• ${entry.displayName} — Location: ${entry.location}",
+                                    text = "• ${entry.displayName} — ${com.alpha.repairaudit.ui.components.friendlyLocation(entry.location)}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
-                                    text = "  Modified: ${SessionFormatters.formatTimestamp(entry.modifiedAtEpochMillis)} | Scanned: ${SessionFormatters.formatTimestamp(entry.scannedAtEpochMillis)}",
+                                    text = "  Last changed: ${SessionFormatters.formatTimestamp(entry.modifiedAtEpochMillis)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1036,7 +1026,7 @@ private fun PersistedFindingsCard(
     findings: List<FileChangeFinding>,
     onOpenFindingDetail: ((findingId: String, baselineScanId: String?, comparisonScanId: String?) -> Unit)?
 ) {
-    SectionCard(title = "Recorded Repository Findings (${findings.size})") {
+    SectionCard(title = "Other changes found (${findings.size})") {
         findings.forEachIndexed { idx, finding ->
             val clickableModifier = if (onOpenFindingDetail != null) {
                 Modifier
@@ -1062,7 +1052,14 @@ private fun PersistedFindingsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${finding.type.name.replace('_', ' ')} — Compared: ${SessionFormatters.formatTimestamp(finding.comparedAtEpochMillis)}",
+                        text = "${when (finding.type) {
+                            FileChangeType.ADDED -> "New file"
+                            FileChangeType.REMOVED -> "File not found"
+                            FileChangeType.MODIFIED -> "File changed"
+                            FileChangeType.LIKELY_MOVED_OR_RENAMED -> "Possibly moved or renamed"
+                            FileChangeType.DUPLICATE -> "Possible duplicate"
+                            FileChangeType.UNAVAILABLE -> "Could not check"
+                        }} · Compared: ${SessionFormatters.formatTimestamp(finding.comparedAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
@@ -1070,7 +1067,7 @@ private fun PersistedFindingsCard(
                     EvidenceClassificationBadge(finding.classification, compact = true)
                 }
                 Text(
-                    text = finding.explanation,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(finding.explanation),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1121,29 +1118,11 @@ private fun FindingRowContainer(
 }
 
 @Composable
-private fun SectionCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            content()
-        }
-    }
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    com.alpha.repairaudit.ui.components.ReviewSection(
+        title = title,
+        initiallyExpanded = false
+    ) { content() }
 }
 
 @Preview(showBackground = true)
@@ -1156,7 +1135,7 @@ private fun FileChangesScreenPreview() {
                 sessionId = "s-1",
                 analysis = FileAuditAnalysisResult(
                     sessionId = "s-1",
-                    baselineScanId = "baseline-s-1",
+                    baselineScanId = "starting check-s-1",
                     previousScanId = null,
                     comparisonScanId = "periodic-s-1-1",
                     comparisonScanType = ScanType.PERIODIC,

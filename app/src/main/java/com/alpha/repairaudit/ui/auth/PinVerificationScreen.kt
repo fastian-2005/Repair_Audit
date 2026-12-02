@@ -128,14 +128,14 @@ fun PinVerificationContent(
                 tint = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Owner Verification Required",
+                text = "Unlock Repair Audit",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
         }
 
         Text(
-            text = "Enter your owner PIN to unlock protected repair session controls, activity timelines, and audit reports.",
+            text = "Enter your PIN to open repair checks, activity and reports.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -157,13 +157,13 @@ fun PinVerificationContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "No Owner PIN Configured",
+                        text = "No PIN set yet",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
-                        text = "Authentication is enabled, but no PIN verifier has been stored on this device yet. Create an owner PIN to secure protected screens.",
+                        text = "Create a PIN to protect your repair checks and reports.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
@@ -171,7 +171,7 @@ fun PinVerificationContent(
                         onClick = onSetupMissingPinClick,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Create Owner PIN")
+                        Text("Create App PIN")
                     }
                 }
             }
@@ -205,16 +205,17 @@ fun PinVerificationContent(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = if (uiState.isLockout) {
-                                    "Temporary Lockout Active (${uiState.remainingBlockSeconds}s)"
+                                    "Try again in ${uiState.remainingBlockSeconds} seconds"
                                 } else {
-                                    "Retry Delay Active (${uiState.remainingBlockSeconds}s)"
+                                    "Wait ${uiState.remainingBlockSeconds} seconds"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = contentColor
                             )
                             Text(
-                                text = uiState.errorMessage ?: "Please wait before trying again.",
+                                text = uiState.errorMessage?.let { com.alpha.repairaudit.ui.components.consumerCopy(it) }
+                                    ?: "Please wait before trying again.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = contentColor
                             )
@@ -238,7 +239,7 @@ fun PinVerificationContent(
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Text(
-                            text = uiState.errorMessage,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -249,7 +250,7 @@ fun PinVerificationContent(
             OutlinedTextField(
                 value = uiState.enteredPin,
                 onValueChange = onPinChanged,
-                label = { Text("Owner PIN") },
+                label = { Text("App PIN") },
                 placeholder = { Text("Enter your PIN") },
                 singleLine = true,
                 enabled = !uiState.isVerifying && !uiState.isBlocked && uiState.hasConfiguredPin,
@@ -285,7 +286,7 @@ fun PinVerificationContent(
 
             if (uiState.failedAttempts > 0 && !uiState.isBlocked) {
                 Text(
-                    text = "Failed attempts: ${uiState.failedAttempts} • ${uiState.attemptsRemainingBeforeLockout} attempt(s) remaining before temporary lockout",
+                    text = "Tries left: ${uiState.attemptsRemainingBeforeLockout}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -307,13 +308,13 @@ fun PinVerificationContent(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Verifying PIN...")
+                        Text("Checking PIN...")
                     }
                     uiState.isBlocked -> {
                         Text("Wait ${uiState.remainingBlockSeconds}s")
                     }
                     else -> {
-                        Text("Unlock & Enter Dashboard")
+                        Text("Unlock app")
                     }
                 }
             }

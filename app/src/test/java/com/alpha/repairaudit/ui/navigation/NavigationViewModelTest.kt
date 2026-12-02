@@ -87,13 +87,13 @@ class NavigationViewModelTest {
     @Test
     fun monitoringHealthRoute_resolvesTitleAndKeepsBackControl() {
         assertEquals(
-            "Monitoring Health",
+            "Check status",
             resolveSubScreenTitle(
                 RepairAuditRoute.MonitoringHealth.createRoute("session-123")
             )
         )
         assertEquals(
-            "Monitoring Health",
+            "Check status",
             resolveSubScreenTitle(RepairAuditRoute.MonitoringHealth.route)
         )
     }

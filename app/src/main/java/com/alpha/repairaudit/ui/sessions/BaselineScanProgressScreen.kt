@@ -105,7 +105,7 @@ fun BaselineScanProgressContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Baseline Scan Progress & Receipt",
+            text = "Your starting check",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -117,7 +117,7 @@ fun BaselineScanProgressContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -132,7 +132,7 @@ fun BaselineScanProgressContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -146,7 +146,7 @@ fun BaselineScanProgressContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading baseline progress for ${uiState.sessionId}...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading your starting check...", style = MaterialTheme.typography.bodyMedium)
             }
             return@Column
         }
@@ -165,12 +165,12 @@ fun BaselineScanProgressContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "No Baseline Scan Recorded Yet",
+                        text = "No starting check yet",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Baseline progress and receipt details appear once a baseline scan starts for session ${uiState.sessionId}.",
+                        text = "Your starting check will appear here once it begins.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -181,7 +181,7 @@ fun BaselineScanProgressContent(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Back to Session Status")
+                Text("Back to repair check")
             }
             return@Column
         }
@@ -202,7 +202,7 @@ fun BaselineScanProgressContent(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Review Partial Baseline & Confirm Retry")
+                    Text("Review missed items and try again")
                 }
             }
 
@@ -219,7 +219,7 @@ fun BaselineScanProgressContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (uiState.isProcessingAction) "Retrying Baseline..." else "Retry Baseline Scan")
+                    Text(if (uiState.isProcessingAction) "Checking your files again..." else "Check your files again")
                 }
             }
 
@@ -236,7 +236,7 @@ fun BaselineScanProgressContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save / Refresh Baseline Receipt")
+                    Text("Save or update your starting record")
                 }
             }
 
@@ -245,7 +245,7 @@ fun BaselineScanProgressContent(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Back to Session Status")
+                Text("Back to repair check")
             }
         }
 
@@ -264,25 +264,25 @@ fun BaselineScanProgressContent(
             onDismissRequest = onDismissPartialProceed,
             title = {
                 Text(
-                    text = "Confirm Partial Baseline & Retry?",
+                    text = "Try the starting check again?",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "One or more targets or files could not be fully enumerated or hashed during this baseline scan.",
+                        text = "Some selected files could not be checked. Restore access to them, then try again.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
                         text = "• Discovered: ${progress?.discoveredFilesCount ?: 0}\n" +
-                            "• Hashed: ${progress?.hashedFilesCount ?: 0}\n" +
-                            "• Errors/Unavailable: ${progress?.failedFilesCount ?: 0} item(s), ${progress?.errors?.size ?: 0} recorded issue(s)",
+                            "• Verified: ${progress?.hashedFilesCount ?: 0}\n" +
+                            "• Errors/Could not check: ${progress?.failedFilesCount ?: 0} item(s), ${progress?.errors?.size ?: 0} recorded issue(s)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Your confirmation is recorded for this scan and authorizes a retry/reconciliation. The session remains PREPARING unless a complete selected-scope baseline is available. Any partial coverage and unavailable files remain explicit; they are not treated as missing or deleted.",
+                        text = "Your repair check will start only after all selected files have been checked. Files that could not be checked are not reported as deleted.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -290,7 +290,7 @@ fun BaselineScanProgressContent(
             },
             confirmButton = {
                 Button(onClick = onConfirmPartialProceed) {
-                    Text("Confirm & Retry Baseline")
+                    Text("Retry check")
                 }
             },
             dismissButton = {
@@ -354,7 +354,7 @@ private fun ScanProgressSummaryCard(
                 ) {
                     Icon(imageVector = icon, contentDescription = null, tint = contentColor)
                     Text(
-                        text = "Phase: ${progress.phase.name}",
+                    text = "Checking your selected files…",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = contentColor
@@ -365,7 +365,7 @@ private fun ScanProgressSummaryCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = reportCoverage.displayName(),
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(reportCoverage.displayName()),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -390,21 +390,19 @@ private fun ScanProgressSummaryCard(
             val pct = (progress.hashingProgressFraction * 100f).roundToInt()
             Text(
                 text = buildString {
-                    appendLine("Session ID: ${progress.sessionId}")
-                    appendLine("Scan Run ID: ${progress.scanRunId}")
-                    appendLine("Targets completed: ${progress.completedTargets} / ${progress.totalTargets}")
-                    appendLine("Scanned / Discovered files: ${progress.scannedFilesCount} / ${progress.discoveredFilesCount} ($pct%)")
-                    appendLine("SHA-256 hashed: ${progress.hashedFilesCount} • Failed/Unavailable: ${progress.failedFilesCount}")
+                    appendLine("Folders checked: ${progress.completedTargets} of ${progress.totalTargets}")
+                    appendLine("Files checked: ${progress.scannedFilesCount} of ${progress.discoveredFilesCount} ($pct%)")
+                    appendLine("Could not check: ${progress.failedFilesCount}")
                     if (!progress.currentTargetName.isNullOrBlank()) {
-                        appendLine("Current target: ${progress.currentTargetName}")
+                        appendLine("Checking folder: ${progress.currentTargetName}")
                     }
                     if (!progress.currentFileName.isNullOrBlank()) {
-                        appendLine("Current file: ${progress.currentFileName}")
+                        appendLine("Checking item: ${progress.currentFileName}")
                     }
                     if (partialConfirmedByOwner) {
-                        append("Owner authorized retry for this partial baseline • Coverage remains ${reportCoverage.name}")
+                        append("You chose to try again. Some items may still be unchecked.")
                     } else {
-                        append("Report coverage: ${reportCoverage.name}")
+                        append("Some selected items may not be checked.")
                     }
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -428,13 +426,13 @@ private fun ScanErrorsCard(errors: List<ScanProgressError>) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Scan & Hashing Errors (${errors.size})",
+                text = "Items that could not be checked (${errors.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
             if (errors.isEmpty()) {
                 Text(
-                    text = "No target or file hashing errors recorded.",
+                    text = "All selected items were checked.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -443,15 +441,17 @@ private fun ScanErrorsCard(errors: List<ScanProgressError>) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = buildString {
-                                append(err.targetName)
-                                if (!err.itemName.isNullOrBlank()) append(" • ${err.itemName}")
-                                if (err.hashStatus != null) append(" (${err.hashStatus.name})")
+                                append(com.alpha.repairaudit.ui.components.friendlyLocation(err.targetName))
+                                if (!err.itemName.isNullOrBlank()) {
+                                    append(" • ${com.alpha.repairaudit.ui.components.friendlyLocation(err.itemName)}")
+                                }
+                                if (err.hashStatus != null) append(" · ${com.alpha.repairaudit.ui.components.friendlyStatus(err.hashStatus.name)}")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = err.message,
+                            text = "Try opening this folder or item again, then repeat the check.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -462,7 +462,7 @@ private fun ScanErrorsCard(errors: List<ScanProgressError>) {
                 }
                 if (errors.size > 25) {
                     Text(
-                        text = "...and ${errors.size - 25} additional error(s).",
+                        text = "...and ${errors.size - 25} more items.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -474,6 +474,8 @@ private fun ScanErrorsCard(errors: List<ScanProgressError>) {
 
 @Composable
 private fun BaselineReceiptCard(receipt: BaselineFileMediaReceipt) {
+    com.alpha.repairaudit.ui.components.ReviewSection("Your starting record") {
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -486,21 +488,18 @@ private fun BaselineReceiptCard(receipt: BaselineFileMediaReceipt) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Baseline File & Media Receipt (B6.8)",
+                text = "Starting check summary",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
 
             Text(
                 text = buildString {
-                    appendLine("Receipt ID: ${receipt.receiptId}")
-                    appendLine("Session ID: ${receipt.sessionId}")
-                    appendLine("Scan Timestamp: ${SessionFormatters.formatTimestamp(receipt.scanEndedAtEpochMillis ?: receipt.scanRequestedAtEpochMillis)}")
-                    appendLine("Selected Scope Targets: ${receipt.selectedMonitoringScope.size}")
-                    appendLine("File Inventory Count: ${receipt.fileInventory.size} (${receipt.totalHashedCount} SHA-256 hashed, ${receipt.failedOrUnavailableCount} failed/unavailable)")
-                    appendLine("Scan Coverage: ${receipt.scanCoverage.name}")
-                    appendLine("Evidence Record ID: ${receipt.evidenceRecordId ?: "Not yet persisted"}")
-                    append("Receipt SHA-256: ${receipt.receiptDigestSha256.take(24)}...")
+                    appendLine("Checked: ${receipt.scanEndedAtEpochMillis?.let { SessionFormatters.formatTimestamp(it) } ?: "Still in progress"}")
+                    appendLine("Folders and items chosen: ${receipt.selectedMonitoringScope.size}")
+                    appendLine("Items found: ${receipt.fileInventory.size}")
+                    appendLine("Items checked: ${receipt.totalHashedCount}")
+                    append("Could not check: ${receipt.failedOrUnavailableCount}")
                 },
                 style = MaterialTheme.typography.bodySmall
             )
@@ -508,13 +507,13 @@ private fun BaselineReceiptCard(receipt: BaselineFileMediaReceipt) {
             if (receipt.targetSummaries.isNotEmpty()) {
                 HorizontalDivider()
                 Text(
-                    text = "Scope Breakdown",
+                    text = "Folders checked",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
                 receipt.targetSummaries.forEach { target ->
                     Text(
-                        text = "• ${target.displayName} (${target.targetType.displayName()}): ${target.scanStatus.name} — ${target.hashedCount}/${target.enumeratedCount} hashed",
+                        text = "• ${com.alpha.repairaudit.ui.components.friendlyLocation(target.displayName)}: ${com.alpha.repairaudit.ui.components.friendlyStatus(target.scanStatus.name)} · ${target.hashedCount} of ${target.enumeratedCount} items checked",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -524,20 +523,21 @@ private fun BaselineReceiptCard(receipt: BaselineFileMediaReceipt) {
             if (receipt.coverageLimitations.isNotEmpty()) {
                 HorizontalDivider()
                 Text(
-                    text = "Recorded Coverage Limitations",
+                    text = "What could not be checked",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.error
                 )
                 receipt.coverageLimitations.forEach { note ->
                     Text(
-                        text = "• $note",
+                        text = "• ${com.alpha.repairaudit.ui.components.consumerCopy(note)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
+    }
     }
 }
 
@@ -546,7 +546,7 @@ private fun BaselineReceiptCard(receipt: BaselineFileMediaReceipt) {
 private fun BaselineScanProgressPartialPreview() {
     val progress = BaselineScanProgress(
         sessionId = "session-preview-1",
-        scanRunId = "baseline-session-preview-1",
+        scanRunId = "starting check-session-preview-1",
         phase = ScanProgressPhase.PARTIAL,
         completedTargets = 2,
         totalTargets = 2,
@@ -568,9 +568,9 @@ private fun BaselineScanProgressPartialPreview() {
         updatedAtEpochMillis = 1_735_689_700_000L
     )
     val receipt = BaselineFileMediaReceipt(
-        receiptId = "receipt-baseline-1",
+        receiptId = "receipt-starting check-1",
         sessionId = "session-preview-1",
-        scanRunId = "baseline-session-preview-1",
+        scanRunId = "starting check-session-preview-1",
         scanRequestedAtEpochMillis = 1_735_689_600_000L,
         scanStartedAtEpochMillis = 1_735_689_601_000L,
         scanEndedAtEpochMillis = 1_735_689_700_000L,
@@ -588,7 +588,7 @@ private fun BaselineScanProgressPartialPreview() {
                 enumeratedCount = 12,
                 hashedCount = 10,
                 failedOrUnavailableCount = 2,
-                details = "2 items could not be hashed"
+                details = "2 items could not be verified"
             )
         ),
         totalDiscoveredCount = 12,
@@ -600,7 +600,7 @@ private fun BaselineScanProgressPartialPreview() {
         ),
         fileInventory = emptyList(),
         scanCoverage = ReportCoverage.PARTIAL,
-        coverageLimitations = listOf("2 items could not be hashed"),
+        coverageLimitations = listOf("2 items could not be verified"),
         partialBaselineConfirmedByOwner = false,
         receiptDigestSha256 = "a".repeat(64)
     )

@@ -82,11 +82,11 @@ fun UsageAccessGuidanceScreen(
                 context.startActivity(intent)
             } catch (ex: ActivityNotFoundException) {
                 viewModel.onSettingsLaunchFailed(
-                    "Unable to open Usage Access settings automatically (${ex.localizedMessage ?: "Activity not found"}). Open Settings > Apps > Special app access > Usage access manually."
+                    "Could not open phone settings. Find this app in Settings and allow app activity access."
                 )
             } catch (ex: Exception) {
                 viewModel.onSettingsLaunchFailed(
-                    "Failed to open Usage Access settings: ${ex.localizedMessage ?: ex::class.java.simpleName}"
+                    "Could not open phone settings. Find this app in Settings and allow app activity access."
                 )
             }
         },
@@ -97,8 +97,7 @@ fun UsageAccessGuidanceScreen(
 }
 
 /**
- * Stateless Usage Access Guidance UI showing permission status, rationale, privacy boundaries,
- * and a shortcut to Android's Usage Access settings screen.
+ * Stateless app-activity access guide and shortcut to phone settings.
  */
 @Composable
 fun UsageAccessGuidanceContent(
@@ -112,19 +111,19 @@ fun UsageAccessGuidanceContent(
         UsageAccessStatus.GRANTED -> Quadruple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
-            "GRANTED",
+            "Allowed",
             Icons.Default.CheckCircle
         )
         UsageAccessStatus.DENIED -> Quadruple(
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
-            "NOT GRANTED",
+            "Needs access",
             Icons.Default.WarningAmber
         )
         UsageAccessStatus.UNAVAILABLE -> Quadruple(
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant,
-            "UNAVAILABLE",
+            "Could not check",
             Icons.Default.ErrorOutline
         )
     }
@@ -157,14 +156,18 @@ fun UsageAccessGuidanceContent(
                         modifier = Modifier.size(24.dp)
                     )
                     Text(
-                        text = "Usage Access Status: $statusBadge",
+                        text = "App activity access: $statusBadge",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = statusContent
                     )
                 }
                 Text(
-                    text = uiState.statusMessage,
+                    text = when (uiState.status) {
+                        UsageAccessStatus.GRANTED -> "The app can list which apps were opened during the repair."
+                        UsageAccessStatus.DENIED -> "Allow this so the app can list which apps were opened during the repair."
+                        UsageAccessStatus.UNAVAILABLE -> "Your phone could not check this access."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = statusContent
                 )
@@ -185,7 +188,7 @@ fun UsageAccessGuidanceContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = uiState.settingsLaunchError,
+                        text = "Could not open phone settings. Find this app in Settings and allow app activity access.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f)
@@ -197,7 +200,7 @@ fun UsageAccessGuidanceContent(
             }
         }
 
-        // Why Usage Access is Required
+        // Explain why app activity access is useful.
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(
@@ -219,27 +222,20 @@ fun UsageAccessGuidanceContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Why Usage Access Is Required",
+                        text = "Why allow app activity?",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    text = uiState.whyRequiredSummary,
+                    text = "This lets the app list which apps were opened during the repair. It cannot see what happened inside an app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                uiState.collectedSignals.forEach { bullet ->
-                    Text(
-                        text = "• $bullet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
 
-        // Privacy Boundaries
+        // Be clear about what stays private.
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(
@@ -261,23 +257,21 @@ fun UsageAccessGuidanceContent(
                         tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "Scope & Privacy Boundaries",
+                        text = "What stays private",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
-                uiState.privacyBoundaries.forEach { bullet ->
-                    Text(
-                        text = "• $bullet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
+                Text(
+                    text = "The app cannot see private files inside other apps or tell which files were copied through a cable.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
             }
         }
 
-        // Shortcut to Android Settings + Refresh
+        // Open phone settings or check access again.
         Button(
             onClick = onOpenUsageAccessSettings,
             shape = RoundedCornerShape(12.dp),
@@ -293,9 +287,9 @@ fun UsageAccessGuidanceContent(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (uiState.isGranted) {
-                    "Manage Usage Access in Settings"
+                    "Manage access in phone settings"
                 } else {
-                    "Open Usage Access Settings"
+                    "Open phone settings"
                 }
             )
         }
@@ -313,7 +307,7 @@ fun UsageAccessGuidanceContent(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Refresh Permission Status")
+            Text("Check again")
         }
     }
 }
@@ -348,7 +342,7 @@ private fun UsageAccessGuidanceGrantedPreview() {
         UsageAccessGuidanceContent(
             uiState = UsageAccessGuidanceUiState(
                 status = UsageAccessStatus.GRANTED,
-                statusMessage = "Usage Access is granted. Supported foreground app activity can be collected during repair sessions."
+                statusMessage = "Usage Access is granted. Supported open app app activity can be collected during repair sessions."
             ),
             onOpenUsageAccessSettings = {},
             onRefreshStatus = {},

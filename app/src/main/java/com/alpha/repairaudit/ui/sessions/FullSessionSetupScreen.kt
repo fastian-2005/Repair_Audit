@@ -167,12 +167,12 @@ fun FullSessionSetupContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Full Repair Session Setup",
+                    text = "Start a repair check",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Review your monitoring scope, required permissions, and session rules before capturing the baseline scan.",
+                    text = "Choose what to check and review access before handing over your phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -205,7 +205,7 @@ fun FullSessionSetupContent(
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = uiState.statusMessage,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -220,7 +220,7 @@ fun FullSessionSetupContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -242,19 +242,19 @@ fun FullSessionSetupContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Existing Repair Session: ${active.status.name}",
+                        text = "A repair check is already ${com.alpha.repairaudit.ui.components.friendlyStatus(active.status.name).lowercase()}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
-                        text = "Session ID: ${active.id}\nBaseline scan: ${active.baselineScanId ?: "Not yet completed"}",
+                        text = "Started: ${com.alpha.repairaudit.ui.sessions.SessionFormatters.formatTimestamp(active.startedAtEpochMillis ?: active.createdAtEpochMillis)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     if (uiState.isPreparingWithIncompleteBaseline) {
                         Text(
-                            text = "The initial baseline scan did not complete all targets. Confirm below to retry baseline capture before marking the session active.",
+                            text = "The starting check missed some selected items. Try again before continuing.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -266,9 +266,9 @@ fun FullSessionSetupContent(
                         ) {
                             Text(
                                 if (uiState.isRetryingBaseline) {
-                                    "Retrying Baseline Scan..."
+                                    "Checking your files again..."
                                 } else {
-                                    "Confirm & Retry Baseline Scan"
+                                    "Try checking your files again"
                                 }
                             )
                         }
@@ -278,7 +278,7 @@ fun FullSessionSetupContent(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Inspect Session Detail")
+                        Text("View repair check")
                     }
                 }
             }
@@ -297,19 +297,19 @@ fun FullSessionSetupContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "1. Selected Monitoring Scope (${uiState.selectedTargets.size} target(s) selected)",
+                    text = "1. What to check (${uiState.selectedTargets.size} selected)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
 
                 Text(
-                    text = "SAF Monitored Folders",
+                    text = "Folders to check",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
                 if (uiState.safFolders.isEmpty()) {
                     Text(
-                        text = "No SAF folders selected yet. Add Documents, Downloads, or custom folders via SAF.",
+                        text = "No folders chosen yet. Add Documents, Downloads, or another folder.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -337,7 +337,7 @@ fun FullSessionSetupContent(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = if (isAccessible) "Accessible" else "Permission/target needs attention",
+                                    text = if (isAccessible) "Ready" else "Choose this folder again to allow access",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isAccessible) {
                                         MaterialTheme.colorScheme.primary
@@ -354,13 +354,13 @@ fun FullSessionSetupContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Manage SAF Folders")
+                    Text("Choose folders")
                 }
 
                 HorizontalDivider()
 
                 Text(
-                    text = "MediaStore Collections",
+                    text = "Photos, videos and audio",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
@@ -380,16 +380,16 @@ fun FullSessionSetupContent(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.target.displayName,
+                                text = com.alpha.repairaudit.ui.components.consumerCopy(item.target.displayName),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = when (item.accessLevel) {
-                                    PermissionAccessLevel.FULL -> "Full collection access"
-                                    PermissionAccessLevel.PARTIAL -> "Limited access (user-selected items only)"
-                                    PermissionAccessLevel.DENIED -> "Permission denied"
-                                    PermissionAccessLevel.UNSUPPORTED -> "Unsupported on this Android version"
+                                    PermissionAccessLevel.FULL -> "All selected items can be checked"
+                                    PermissionAccessLevel.PARTIAL -> "Only items you chose can be checked"
+                                    PermissionAccessLevel.DENIED -> "Access needed"
+                                    PermissionAccessLevel.UNSUPPORTED -> "Not available on this phone"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -402,13 +402,13 @@ fun FullSessionSetupContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Manage MediaStore Scope")
+                    Text("Choose photos, videos and audio")
                 }
 
                 HorizontalDivider()
 
                 Text(
-                    text = "Watched Applications (${uiState.selectedWatchedApps.size} selected)",
+                    text = "Apps to include (${uiState.selectedWatchedApps.size} selected)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
@@ -425,7 +425,10 @@ fun FullSessionSetupContent(
                                 }
                             },
                             label = {
-                                Text(item.app.appLabelSnapshot ?: item.app.packageName)
+                                Text(com.alpha.repairaudit.ui.components.friendlyAppName(
+                                    item.app.appLabelSnapshot,
+                                    item.app.packageName
+                                ))
                             }
                         )
                     }
@@ -434,15 +437,15 @@ fun FullSessionSetupContent(
                 HorizontalDivider()
 
                 Text(
-                    text = "Periodic Check Interval",
+                    text = "How often to check files",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
                 val intervalOptions = listOf<Pair<Long?, String>>(
-                    null to "Baseline & Final only",
-                    15L to "Every 15m",
-                    30L to "Every 30m",
-                    60L to "Every 60m"
+                    null to "Before and after repair",
+                    15L to "Every 15 minutes",
+                    30L to "Every 30 minutes",
+                    60L to "Every 60 minutes"
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -476,7 +479,7 @@ fun FullSessionSetupContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "2. Required Permissions & Capabilities",
+                    text = "2. Access needed",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -494,7 +497,7 @@ fun FullSessionSetupContent(
 
                 if (itemsToShow.isEmpty()) {
                     Text(
-                        text = "Inspecting device capabilities...",
+                        text = "Checking access...",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -507,14 +510,9 @@ fun FullSessionSetupContent(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = item.title,
+                                    text = com.alpha.repairaudit.ui.components.consumerCopy(item.title),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = item.details,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -540,7 +538,7 @@ fun FullSessionSetupContent(
                                 tint = MaterialTheme.colorScheme.onErrorContainer
                             )
                             Text(
-                                text = "Missing required permission(s): ${uiState.missingRequiredCapabilities.joinToString { it.title }}. Grant them before starting.",
+                                text = "Access is needed for: ${uiState.missingRequiredCapabilities.joinToString { com.alpha.repairaudit.ui.components.consumerCopy(it.title) }}. Allow it before starting.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -557,14 +555,14 @@ fun FullSessionSetupContent(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Usage Access")
+                        Text("App activity")
                     }
                     OutlinedButton(
                         onClick = onOpenPermissionReadiness,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("All Permissions")
+                        Text("Review access")
                     }
                 }
             }
@@ -592,17 +590,14 @@ fun FullSessionSetupContent(
                         tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "3. Setup Information & Limitations",
+                        text = "3. Before you start",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
                 Text(
-                    text = "• Baseline Scan: Starting captures SHA-256 baseline hashes of your selected scope before handover.\n" +
-                        "• Standby Handoff: ${if (uiState.isStandbyEnabled) "Lightweight standby continues during baseline preparation and pauses only after a complete baseline activates the session; it resumes after completion." else "Lightweight standby is currently disabled."}\n" +
-                        "• Incomplete Baselines: If any target fails enumeration, the session remains PREPARING. Confirmation authorizes a retry only; monitoring does not start on partial coverage.\n" +
-                        "• Platform Limits: Standard Android logs USB attach/state signals only (not MTP file identities) and relies on Usage Access for app transitions.",
+                    text = "Start this check before handing over your phone. Wait for the starting check to finish. When your phone comes back, finish the repair check to compare files and prepare a report. The app cannot see private app activity or confirm file copies.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -631,7 +626,7 @@ fun FullSessionSetupContent(
                     onCheckedChange = onAcknowledgeLimitationsChanged
                 )
                 Text(
-                    text = "I have verified my selected scope, required permissions, and V1 monitoring limitations and am ready to capture the baseline scan.",
+                    text = "I checked my chosen files and access settings. I am ready to save the starting record.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -652,7 +647,7 @@ fun FullSessionSetupContent(
                     color = MaterialTheme.colorScheme.onPrimary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Capturing Baseline & Starting...")
+                Text("Saving starting record...")
             } else {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
@@ -660,7 +655,7 @@ fun FullSessionSetupContent(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Review & Confirm New Session")
+                Text("Review and start check")
             }
         }
     }
@@ -668,32 +663,32 @@ fun FullSessionSetupContent(
     if (uiState.isConfirmationDialogVisible) {
         val intervalSummary = uiState.periodicScanIntervalMinutes
             ?.let { "Every $it minutes" }
-            ?: "Baseline & Final only"
+            ?: "Before and after repair only"
         AlertDialog(
             onDismissRequest = onDismissConfirmationClick,
             title = {
                 Text(
-                    text = "Confirm New Repair Session",
+                    text = "Start repair check?",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Starting this repair session creates a brand-new unique Session ID and captures a fresh SHA-256 baseline inventory across your selected monitoring scope.",
+                        text = "Check your selected files now. Wait for the starting check to finish before handing over your phone.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Frozen session configuration:\n" +
-                            "• Storage targets: ${uiState.selectedTargets.size} (${uiState.selectedSafTargets.size} SAF, ${uiState.selectedMediaTargets.size} MediaStore)\n" +
-                            "• Watched apps: ${uiState.selectedWatchedApps.size}\n" +
-                            "• Periodic scan interval: $intervalSummary\n" +
-                            "• Standby handoff: ${if (uiState.isStandbyEnabled) "Lightweight Standby continues during baseline preparation; it pauses after complete-baseline activation and resumes after completion" else "Standby disabled"}",
+                        text =                         "Things to check: ${uiState.selectedTargets.size}\n" +
+                        "Apps to include: ${uiState.selectedWatchedApps.size}\n" +
+                        "File check timing: $intervalSummary",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "This session's records and baseline remain isolated from Lightweight Standby history and prior repair sessions.",
+                        text = if (uiState.isStandbyEnabled)
+                            "Background checks continue during preparation, then pause while the repair check runs. They resume when it finishes."
+                        else "Background checks are off.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -701,7 +696,7 @@ fun FullSessionSetupContent(
             },
             confirmButton = {
                 Button(onClick = onConfirmCreateSessionClick) {
-                    Text("Confirm & Create Session")
+                    Text("Start check")
                 }
             },
             dismissButton = {
@@ -731,7 +726,7 @@ private fun StatusChip(status: CapabilityStatus) {
         shape = RoundedCornerShape(6.dp)
     ) {
         Text(
-            text = status.name,
+            text = com.alpha.repairaudit.ui.components.friendlyStatus(status.name),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = fg,
@@ -776,7 +771,7 @@ private fun FullSessionSetupPreview() {
                             title = "Usage Access",
                             status = CapabilityStatus.GRANTED,
                             details = "Granted",
-                            functionalImpact = "Collects foreground transitions",
+                            functionalImpact = "Collects open app transitions",
                             isCriticalForFullSession = true,
                             resolutionAction = PermissionResolutionAction.OPEN_USAGE_ACCESS,
                             checkedAtEpochMillis = 0L

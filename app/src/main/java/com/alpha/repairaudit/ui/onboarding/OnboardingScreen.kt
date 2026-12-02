@@ -132,7 +132,7 @@ fun OnboardingContent(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = uiState.currentStep.title,
+                    text = listOf("How it works", "What may be missed", "Choose files", "Protect reports")[uiState.currentStep.stepNumber - 1],
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -184,14 +184,8 @@ fun OnboardingContent(
         // Step content
         when (uiState.currentStep) {
             OnboardingStep.CAN_MONITOR -> {
-                CanMonitorScreen(
-                    items = uiState.canMonitorItems,
-                    secondaryButtonLabel = "Welcome",
-                    onSecondaryClick = onPreviousStep,
-                    primaryButtonLabel = "Limitations",
-                    onPrimaryClick = onNextStep,
-                    modifier = Modifier.weight(1f)
-                )
+                com.alpha.repairaudit.ui.components.RepairGuide(
+                    onBack = onPreviousStep, onNext = onNextStep, modifier = Modifier.weight(1f))
             }
 
             OnboardingStep.CANNOT_MONITOR -> {
@@ -202,7 +196,7 @@ fun OnboardingContent(
                     onAcknowledgedChange = onLimitationsAcknowledgedChange,
                     secondaryButtonLabel = "Back",
                     onSecondaryClick = onPreviousStep,
-                    primaryButtonLabel = "Scope Setup",
+                    primaryButtonLabel = "Next",
                     onPrimaryClick = onNextStep,
                     modifier = Modifier.weight(1f)
                 )
@@ -250,12 +244,12 @@ private fun ScopeSetupStepContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Choose Storage & Activity Scope",
+            text = "Choose what to check",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Grant access only to the folders, media categories, and Usage Access permissions you want included in repair session audits.",
+            text = "Open each choice below and follow the steps on your phone. Only the folders and media you allow can be checked.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -281,13 +275,13 @@ private fun ScopeSetupStepContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "SAF Monitored Folders",
+                        text = "Folders to check",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    text = "Select documents, downloads, or project folders via Storage Access Framework and verify persisted permissions.",
+                    text = "Tap Choose folders. Open Documents or Downloads, then tap Use this folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -296,7 +290,7 @@ private fun ScopeSetupStepContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Configure SAF Folders")
+                    Text("Choose folders")
                 }
             }
         }
@@ -322,13 +316,13 @@ private fun ScopeSetupStepContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "MediaStore & Photo Picker Access",
+                        text = "Photos and videos",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    text = "Request full, limited, or scoped permissions for Images, Video, and Audio, or pick specific visual items.",
+                    text = "Choose photos, videos or audio to check. You can allow selected items instead of your whole library.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -337,7 +331,7 @@ private fun ScopeSetupStepContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Configure MediaStore Scope")
+                    Text("Choose photos, videos and audio")
                 }
             }
         }
@@ -363,13 +357,13 @@ private fun ScopeSetupStepContent(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Usage Access (App Activity)",
+                        text = "Apps opened",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    text = "Required for supported foreground app transition logs during a repair session.",
+                    text = "Allow app activity access in phone settings to record which apps are opened. The app cannot see what happens inside them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -378,7 +372,7 @@ private fun ScopeSetupStepContent(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Open Usage Access Guidance")
+                    Text("Allow app activity checks")
                 }
             }
         }
@@ -389,7 +383,7 @@ private fun ScopeSetupStepContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Note: Proceeding into a repair session with an incomplete baseline requires explicit confirmation and marks report coverage as PARTIAL.",
+                text = "Your starting check must finish before phone activity is checked. If a folder cannot be checked, allow access and try again.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(14.dp)
@@ -424,7 +418,7 @@ private fun ScopeSetupStepContent(
                     .weight(1f)
                     .height(48.dp)
             ) {
-                Text("Final Step")
+                Text("Next")
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -453,12 +447,12 @@ private fun FinishAndAuthStepContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Ready for Repair Auditing",
+            text = "You’re ready",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "You will not need to repeat this first-time setup on future launches. Configure an owner lock or jump straight to the Dashboard.",
+            text = "Next, protect your reports with a PIN. From Home, start a repair check and wait for the starting check to finish.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -482,12 +476,12 @@ private fun FinishAndAuthStepContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Lightweight Standby Mode",
+                        text = "Background checks",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Standby readiness uses WorkManager only (no persistent foreground service). Full-session file scanning runs only when you explicitly capture baseline or final session scans.",
+                        text = "Optional background checks record available phone activity between repairs. They do not check your files, and your phone may delay them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -514,7 +508,7 @@ private fun FinishAndAuthStepContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Owner Access Gate",
+                        text = "Protect your reports",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -522,7 +516,7 @@ private fun FinishAndAuthStepContent(
                         text = if (hasConfiguredAuth) {
                             "Owner authentication is already configured."
                         } else {
-                            "Recommended: protect session termination, baseline deletion, and audit report access with an owner lock."
+                            "A PIN helps protect your repair controls and reports when someone else has your unlocked phone."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -558,7 +552,7 @@ private fun FinishAndAuthStepContent(
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
-            Text("Finish & Open Dashboard")
+            Text("Finish & Open Home")
         }
 
         TextButton(
@@ -566,7 +560,7 @@ private fun FinishAndAuthStepContent(
             enabled = !isSubmitting,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Back to Scope Setup")
+            Text("Back")
         }
     }
 }

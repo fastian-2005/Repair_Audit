@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -151,20 +151,20 @@ fun PermissionReadinessContent(
         ReadinessLevel.READY_FULL -> ReadinessBannerStyle(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
-            "Ready for Full Audit",
-            "All required permissions and scope targets are available."
+            "Ready to start",
+            "Your selected checks have the access they need."
         )
         ReadinessLevel.READY_WITH_RESTRICTIONS -> ReadinessBannerStyle(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
-            "Ready with Restrictions",
-            "Core monitoring can run, but ${uiState.restrictedItems.size} restricted or optional capability item(s) apply."
+            "Some checks are limited",
+            "Review the limited checks below so you know what may be missed."
         )
         ReadinessLevel.ACTION_REQUIRED -> ReadinessBannerStyle(
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
-            "Missing Requirements",
-            "${uiState.deniedItems.size} denied/missing and ${uiState.unavailableOrUnsupportedItems.size} unavailable/unsupported capability item(s)."
+            "Access needed",
+            "Review the checks below. Choose what you want to allow before starting a repair."
         )
     }
 
@@ -196,7 +196,7 @@ fun PermissionReadinessContent(
                     color = bannerTextColor
                 )
                 Text(
-                    text = "Available: ${uiState.availableItems.size} • Restricted: ${uiState.restrictedItems.size} • Missing: ${uiState.deniedItems.size} • Unsupported/Unavailable: ${uiState.unavailableOrUnsupportedItems.size}",
+                    text = "Ready: ${uiState.availableItems.size} • Limited: ${uiState.restrictedItems.size} • Needs access: ${uiState.deniedItems.size} • Could not check: ${uiState.unavailableOrUnsupportedItems.size}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = bannerTextColor
@@ -222,7 +222,7 @@ fun PermissionReadinessContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = uiState.statusMessage,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.weight(1f)
@@ -267,14 +267,14 @@ fun PermissionReadinessContent(
         }
 
         if (uiState.deniedItems.isNotEmpty()) {
-            ReadinessSectionHeader("Missing / Denied (Action Needed)")
+            ReadinessSectionHeader("Access to review")
             uiState.deniedItems.forEach { item ->
                 ReadinessItemCard(item = item, onResolveAction = onResolveAction)
             }
         }
 
         if (uiState.restrictedItems.isNotEmpty()) {
-            ReadinessSectionHeader("Restricted / Partial")
+            ReadinessSectionHeader("Limited access")
             uiState.restrictedItems.forEach { item ->
                 ReadinessItemCard(item = item, onResolveAction = onResolveAction)
             }
@@ -288,7 +288,7 @@ fun PermissionReadinessContent(
         }
 
         if (uiState.unavailableOrUnsupportedItems.isNotEmpty()) {
-            ReadinessSectionHeader("Unavailable / Unsupported")
+            ReadinessSectionHeader("Checks not available")
             uiState.unavailableOrUnsupportedItems.forEach { item ->
                 ReadinessItemCard(item = item, onResolveAction = onResolveAction)
             }
@@ -363,14 +363,14 @@ private fun ReadinessItemCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = item.title,
+                        text = com.alpha.repairaudit.ui.components.consumerCopy(item.title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Surface(color = chipBg, shape = RoundedCornerShape(6.dp)) {
                     Text(
-                        text = item.status.name,
+                        text = com.alpha.repairaudit.ui.components.friendlyStatus(item.status.name),
                         style = MaterialTheme.typography.labelSmall,
                         color = chipFg,
                         fontWeight = FontWeight.Bold,
@@ -380,30 +380,36 @@ private fun ReadinessItemCard(
             }
 
             Text(
-                text = item.details,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
+                text = when (item.capability) {
+                    CapabilityId.USAGE_ACCESS -> if (item.status == CapabilityStatus.GRANTED)
+                        "Available app-opening activity can be recorded. Activity inside apps stays private."
+                        else "Allow app activity access in phone settings to see which apps are opened. Activity inside apps stays private."
+                    CapabilityId.SAF_FOLDER_ACCESS -> "Choose the folders you want checked. Only folders with working access can be compared."
+                    CapabilityId.MEDIASTORE_ACCESS -> "Only photos, videos and audio you allow can be checked. Selected-only access may miss other files."
+                    CapabilityId.POST_NOTIFICATIONS -> "Shows repair reminders and alerts."
+                    CapabilityId.BATTERY_OPTIMIZATION_EXEMPTION -> "Your phone may pause checks to save battery. Review battery settings if checks are being interrupted."
+                    CapabilityId.FOREGROUND_SERVICE_START -> "Continuous checks between repairs are not available."
+                    CapabilityId.BACKGROUND_EXECUTION -> "Background checks run occasionally. Android may delay them."
+                    CapabilityId.USB_CONNECTION_OBSERVATION -> "Available cable connections may be recorded. A connection does not confirm that files were copied."
+                    CapabilityId.EXPERIMENTAL_USB_MODE -> "Your phone does not tell this app which files were copied through a cable."
+                    CapabilityId.PACKAGE_LABEL_LOOKUP -> "Your phone may hide some app names."
+                },
+                style = MaterialTheme.typography.bodyMedium
             )
-            Text(
-                text = item.functionalImpact,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             if (item.resolutionAction != PermissionResolutionAction.NONE) {
                 val actionLabel = when (item.resolutionAction) {
-                    PermissionResolutionAction.OPEN_USAGE_ACCESS -> "Resolve Usage Access"
-                    PermissionResolutionAction.OPEN_MEDIASTORE_SCOPE -> "Configure Media Permissions"
-                    PermissionResolutionAction.OPEN_SAF_FOLDERS -> "Configure SAF Folders"
-                    PermissionResolutionAction.REQUEST_NOTIFICATIONS -> "Enable Notifications"
-                    PermissionResolutionAction.OPEN_BATTERY_SETTINGS -> "Manage Battery Settings"
+                    PermissionResolutionAction.OPEN_USAGE_ACCESS -> "Allow app activity checks"
+                    PermissionResolutionAction.OPEN_MEDIASTORE_SCOPE -> "Choose media access"
+                    PermissionResolutionAction.OPEN_SAF_FOLDERS -> "Choose folders"
+                    PermissionResolutionAction.REQUEST_NOTIFICATIONS -> "Allow alerts"
+                    PermissionResolutionAction.OPEN_BATTERY_SETTINGS -> "Review battery settings"
                     PermissionResolutionAction.OPEN_APP_SETTINGS -> "Open App Settings"
                     PermissionResolutionAction.NONE -> ""
                 }
                 OutlinedButton(
                     onClick = { onResolveAction(item.resolutionAction) },
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Text(actionLabel)
                 }
@@ -430,9 +436,9 @@ private fun PermissionReadinessPreview() {
                 availableItems = listOf(
                     CheckedPermissionItem(
                         capability = CapabilityId.SAF_FOLDER_ACCESS,
-                        title = "SAF Monitored Folders",
+                        title = "Folders to check",
                         status = CapabilityStatus.GRANTED,
-                        details = "2 selected SAF folders have usable persisted permissions.",
+                        details = "2 selected Folder access folders have usable persisted permissions.",
                         functionalImpact = "Selected folders can be scanned before and after repair.",
                         isCriticalForFullSession = true,
                         resolutionAction = PermissionResolutionAction.NONE,
@@ -442,7 +448,7 @@ private fun PermissionReadinessPreview() {
                 restrictedItems = listOf(
                     CheckedPermissionItem(
                         capability = CapabilityId.MEDIASTORE_ACCESS,
-                        title = "MediaStore & Photo Access",
+                        title = "Photos and videos & Photo Access",
                         status = CapabilityStatus.LIMITED,
                         details = "User-selected visual media access granted.",
                         functionalImpact = "Only user-selected media is visible.",
@@ -457,7 +463,7 @@ private fun PermissionReadinessPreview() {
                         title = "Usage Access (App Activity)",
                         status = CapabilityStatus.DENIED,
                         details = "Usage Access is not granted.",
-                        functionalImpact = "Foreground app transitions unavailable.",
+                        functionalImpact = "Apps opened app transitions unavailable.",
                         isCriticalForFullSession = true,
                         resolutionAction = PermissionResolutionAction.OPEN_USAGE_ACCESS,
                         checkedAtEpochMillis = 0L

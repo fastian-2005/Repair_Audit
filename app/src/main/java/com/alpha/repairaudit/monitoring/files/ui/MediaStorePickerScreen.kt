@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -151,34 +153,17 @@ fun MediaStorePickerContent(
     onToggleScopeCategory: (MediaCategory) -> Unit = {},
     onOpenAppSettings: () -> Unit = {}
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("MediaStore & Self-Test") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                actions = {
-                    TextButton(onClick = onRefreshAccess) {
-                        Text(
-                            text = "Refresh",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
+    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            TextButton(onClick = onRefreshAccess) { Text("Refresh access") }
+
             // Explanatory guidance card
             Card(
                 colors = CardDefaults.cardColors(
@@ -192,13 +177,13 @@ fun MediaStorePickerContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "MediaStore & Android 14+ Partial Access (B1.7, B1.8)",
+                        text = "Photos, videos and audio",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Detects Full, Partial (User-Selected), and Denied media permissions across Images, Video, and Audio. Use System Photo Picker for scoped selections without broad permissions, or use the SAF Folder Picker for non-media folders and Downloads.",
+                        text = "Choose which photos, videos and audio files the app may check. For documents or downloads, choose a folder instead.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -208,7 +193,7 @@ fun MediaStorePickerContent(
             // Selected monitoring scope toggles (B4.2)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Selected Monitoring Scope (B4.2)",
+                    text = "What would you like to check?",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -222,7 +207,7 @@ fun MediaStorePickerContent(
                         FilterChip(
                             selected = selected,
                             onClick = { onToggleScopeCategory(category) },
-                            label = { Text(category.name) },
+                            label = { Text(mediaCategoryLabel(category)) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -239,14 +224,14 @@ fun MediaStorePickerContent(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Request Scope Access", fontSize = 13.sp)
+                    Text("Allow access", fontSize = 13.sp)
                 }
                 OutlinedButton(
                     onClick = onLaunchPhotoPicker,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("System Photo Picker", fontSize = 13.sp)
+                    Text("Choose items", fontSize = 13.sp)
                 }
             }
 
@@ -257,27 +242,27 @@ fun MediaStorePickerContent(
                         StoragePermissionOutcome.LIMITED -> Triple(
                             MaterialTheme.colorScheme.tertiaryContainer,
                             MaterialTheme.colorScheme.onTertiaryContainer,
-                            "LIMITED ACCESS"
+                            "Limited"
                         )
                         StoragePermissionOutcome.PERMANENTLY_DENIED -> Triple(
                             MaterialTheme.colorScheme.errorContainer,
                             MaterialTheme.colorScheme.onErrorContainer,
-                            "SETTINGS REQUIRED"
+                            "Open phone settings"
                         )
                         StoragePermissionOutcome.DENIED -> Triple(
                             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
                             MaterialTheme.colorScheme.onErrorContainer,
-                            "PERMISSION DENIED"
+                            "Access needed"
                         )
                         StoragePermissionOutcome.NO_SCOPE_SELECTED -> Triple(
                             MaterialTheme.colorScheme.surfaceVariant,
                             MaterialTheme.colorScheme.onSurfaceVariant,
-                            "NO SCOPE SELECTED"
+                            "Choose a category"
                         )
                         StoragePermissionOutcome.GRANTED -> Triple(
                             MaterialTheme.colorScheme.primaryContainer,
                             MaterialTheme.colorScheme.onPrimaryContainer,
-                            "GRANTED"
+                            "Allowed"
                         )
                     }
 
@@ -291,15 +276,21 @@ fun MediaStorePickerContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Scope Permission Status: $badgeLabel",
+                                text = "Access: $badgeLabel",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = textColor
                             )
                             uiState.permissionGuidanceMessage?.let { guidance ->
                                 Text(
-                                    text = guidance,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = when (outcome) {
+                                        StoragePermissionOutcome.LIMITED -> "Only the items you allow can be checked. You can choose more below."
+                                        StoragePermissionOutcome.PERMANENTLY_DENIED -> "Allow access in phone settings, or choose individual photos and videos."
+                                        StoragePermissionOutcome.DENIED -> "Allow access to the categories you selected, or choose individual photos and videos."
+                                        StoragePermissionOutcome.NO_SCOPE_SELECTED -> "Choose photos, videos, or audio above."
+                                        StoragePermissionOutcome.GRANTED -> "Your selected media is available to check."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = textColor
                                 )
                             }
@@ -357,7 +348,7 @@ fun MediaStorePickerContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = uiState.message,
+                            text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.message),
                             style = MaterialTheme.typography.bodyMedium,
                             color = contentColor,
                             modifier = Modifier.weight(1f)
@@ -371,7 +362,7 @@ fun MediaStorePickerContent(
 
             // MediaStore Categories List
             Text(
-                text = "Media Categories & Permissions",
+                text = "Check a category",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -393,56 +384,13 @@ fun MediaStorePickerContent(
                 }
             }
 
-            // Simulated Self-Test Action Card
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Simulated Self-Test (7 Scenarios)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                        Text(
-                            text = "Runs an in-memory simulated self-test of large streams, deep nesting, offline cloud errors, I/O errors, permission denial, missing folders, and null streams.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
-                    Button(
-                        onClick = onRunEdgeCases,
-                        enabled = !uiState.isRunningEdgeCases,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(if (uiState.isRunningEdgeCases) "Running..." else "Run Self-Test")
-                    }
-                }
-            }
-
-            // Render Simulated Self-Test Summary if available
-            uiState.edgeCaseReport?.let { report ->
-                EdgeCaseReportCard(report = report)
-            }
-
             // Render Category Scan Results Item List (or Photo Picker picked results)
             val activeScanResult = uiState.pickedUrisScanResult ?: uiState.scanResult
             if (activeScanResult != null) {
                 val sectionTitle = if (activeScanResult.isPhotoPickerSelection) {
-                    "Photo Picker Selections (${activeScanResult.items.size} items — scoped picker access)"
+                    "Selected items (${activeScanResult.items.size})"
                 } else {
-                    "MediaStore Collection: ${activeScanResult.category?.name ?: "UNKNOWN"} (${activeScanResult.items.size} items)"
+                    "Files found (${activeScanResult.items.size})"
                 }
                 Text(
                     text = sectionTitle,
@@ -456,7 +404,7 @@ fun MediaStorePickerContent(
                     val expiredCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.EXPIRED }
                     val unavailableCount = activeScanResult.items.count { it.accessLifetime == UriAccessLifetime.UNAVAILABLE }
                     Text(
-                        text = "Separate from MediaStore permissions • Persistable: $persistableCount, Temporary (session-only): $temporaryCount, Expired/Revoked: $expiredCount, Unavailable/Offline: $unavailableCount",
+                        text = "Saved access: $persistableCount · Temporary: $temporaryCount · Expired: $expiredCount · Could not check: $unavailableCount",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -476,7 +424,7 @@ fun MediaStorePickerContent(
                         ) {
                             if (activeScanResult.isTruncated) {
                                 Text(
-                                    text = "Partial result: query was truncated at limit; additional items exist.",
+                                    text = "Only some items were checked. More files may be available.",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -484,7 +432,7 @@ fun MediaStorePickerContent(
                             }
                             activeScanResult.errors.firstOrNull()?.let { firstErr ->
                                 Text(
-                                    text = firstErr,
+                                    text = "Some selected items could not be opened. Check your access and try again.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
@@ -497,7 +445,7 @@ fun MediaStorePickerContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
+                            .heightIn(min = 140.dp, max = 480.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 shape = RoundedCornerShape(12.dp)
@@ -507,7 +455,7 @@ fun MediaStorePickerContent(
                     ) {
                         Text(
                             text = if (activeScanResult.errors.isNotEmpty()) {
-                                "Collection query failed; see notice above."
+                                "These files could not be checked. Review access and try again."
                             } else {
                                 "No accessible items found."
                             },
@@ -519,7 +467,7 @@ fun MediaStorePickerContent(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .heightIn(min = 140.dp, max = 480.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(activeScanResult.items, key = { it.documentUri }) { item ->
@@ -528,10 +476,16 @@ fun MediaStorePickerContent(
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
+}
+
+private fun mediaCategoryLabel(category: MediaCategory): String = when (category) {
+    MediaCategory.IMAGES -> "Photos"
+    MediaCategory.VIDEO -> "Videos"
+    MediaCategory.AUDIO -> "Audio"
 }
 
 @Composable
@@ -575,7 +529,7 @@ fun CategoryChipCard(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = category.name,
+                text = mediaCategoryLabel(category),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
@@ -585,7 +539,12 @@ fun CategoryChipCard(
                 shape = RoundedCornerShape(4.dp)
             ) {
                 Text(
-                    text = level.name,
+                    text = when (level) {
+                        PermissionAccessLevel.FULL -> "Allowed"
+                        PermissionAccessLevel.PARTIAL -> "Limited"
+                        PermissionAccessLevel.DENIED -> "Access needed"
+                        PermissionAccessLevel.UNSUPPORTED -> "Unavailable"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = textColor,
                     fontSize = 10.sp,
@@ -678,7 +637,7 @@ fun MediaStoreItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = item.displayName ?: item.mediaId?.let { "ID: $it" } ?: "Unnamed item",
+                    text = item.displayName ?: "Unnamed item",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
@@ -689,7 +648,7 @@ fun MediaStoreItemCard(
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = "TRASHED",
+                            text = "In trash",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             fontSize = 10.sp,
@@ -700,7 +659,7 @@ fun MediaStoreItemCard(
             }
 
             Text(
-                text = "Category: ${item.category?.name ?: "UNKNOWN"} | MIME: ${item.mimeType ?: "unknown"} | Size: ${item.sizeBytes?.let { "$it B" } ?: "unknown"}",
+                text = "${item.category?.let(::mediaCategoryLabel) ?: "Media"} · ${item.sizeBytes?.let { "$it bytes" } ?: "Size not known"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )
@@ -708,26 +667,26 @@ fun MediaStoreItemCard(
             item.accessLifetime?.let { lifetime ->
                 val (label, bgColor, fgColor) = when (lifetime) {
                     UriAccessLifetime.PERSISTABLE -> Triple(
-                        "PERSISTABLE GRANT",
+                        "Access saved",
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     UriAccessLifetime.TEMPORARY -> Triple(
-                        "TEMPORARY (May expire on restart)",
+                        "Temporary access",
                         MaterialTheme.colorScheme.tertiaryContainer,
                         MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     UriAccessLifetime.EXPIRED -> Triple(
-                        "EXPIRED / REVOKED",
+                        "Access ended",
                         MaterialTheme.colorScheme.errorContainer,
                         MaterialTheme.colorScheme.onErrorContainer
                     )
                     UriAccessLifetime.UNAVAILABLE -> {
                         val unavailableLabel = when (item.accessStatus) {
-                            FileAccessStatus.CLOUD_ITEM_OFFLINE -> "UNAVAILABLE (Cloud offline)"
-                            FileAccessStatus.READ_ERROR -> "UNAVAILABLE (Temporary I/O error)"
-                            FileAccessStatus.PROVIDER_UNAVAILABLE -> "UNAVAILABLE (Provider offline)"
-                            else -> "UNAVAILABLE / UNKNOWN"
+                            FileAccessStatus.CLOUD_ITEM_OFFLINE -> "Not available right now"
+                            FileAccessStatus.READ_ERROR -> "Could not open"
+                            FileAccessStatus.PROVIDER_UNAVAILABLE -> "Storage is not available"
+                            else -> "Could not check"
                         }
                         Triple(
                             unavailableLabel,
@@ -750,28 +709,14 @@ fun MediaStoreItemCard(
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "SHA-256: ${item.sha256?.take(16) ?: "null"}...",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = if (item.hashStatus == FileHashStatus.SUCCESS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                )
-                Surface(
-                    color = if (item.hashStatus == FileHashStatus.SUCCESS) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = item.hashStatus.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 10.sp,
-                        color = if (item.hashStatus == FileHashStatus.SUCCESS) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                }
-            }
+            Text(
+                text = when (item.accessStatus) {
+                    FileAccessStatus.READABLE -> "Ready to check"
+                    else -> "This item could not be checked"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

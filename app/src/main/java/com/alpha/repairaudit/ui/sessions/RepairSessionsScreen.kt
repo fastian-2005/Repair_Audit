@@ -94,12 +94,12 @@ fun RepairSessionsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Repair Sessions",
+            text = "Repair checks",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Start a new repair session with a fresh baseline, monitor active or interrupted session status, and trigger final scan & report completion.",
+            text = "Start a check before repair. When your phone comes back, finish it here and review your report.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -111,7 +111,7 @@ fun RepairSessionsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -126,7 +126,7 @@ fun RepairSessionsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -140,7 +140,7 @@ fun RepairSessionsContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Loading repair sessions...", style = MaterialTheme.typography.bodyMedium)
+                Text("Loading your repair checks...", style = MaterialTheme.typography.bodyMedium)
             }
         } else if (uiState.currentSession != null && uiState.currentPresentation != null) {
             val current = uiState.currentSession
@@ -161,8 +161,8 @@ fun RepairSessionsContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            if (uiState.isProcessingAction) "Retrying Baseline..."
-                            else "Confirm & Retry Baseline Scan"
+                            if (uiState.isProcessingAction) "Checking your files again..."
+                            else "Try checking your files again"
                         )
                     }
                 }
@@ -181,9 +181,9 @@ fun RepairSessionsContent(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Running Final Scan...")
+                            Text("Checking files...")
                         } else {
-                            Text("Finish Repair Session & Run Final Scan")
+                            Text("Finish repair check")
                         }
                     }
                 }
@@ -195,7 +195,7 @@ fun RepairSessionsContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Check Recovery Status")
+                        Text("Try checks again")
                     }
                 }
 
@@ -208,14 +208,14 @@ fun RepairSessionsContent(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Full Session Status")
+                        Text("Repair check status")
                     }
                     OutlinedButton(
                         onClick = { onOpenTimeline(current.id) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Session Timeline")
+                        Text("Activity during repair")
                     }
                 }
             }
@@ -232,16 +232,16 @@ fun RepairSessionsContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "No Active Repair Session",
+                        text = "No repair check is running",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = when (uiState.modeState?.mode) {
                             OperatingMode.LIGHTWEIGHT_STANDBY ->
-                                "Operating Mode: Lightweight Standby is active. Standby continues through baseline preparation and pauses only after a complete baseline activates monitoring; it is restored after completion."
+                                "Background checks are on. They pause while a repair check is running and return when it is finished."
                             else ->
-                                "Operating Mode: Inactive. Configure your monitoring scope and confirm a new session before handing over the device."
+                                "No checks are running. Choose what to check before handing over your phone."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -251,14 +251,14 @@ fun RepairSessionsContent(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Start Full Repair Session")
+                        Text("Start repair check")
                     }
                     OutlinedButton(
                         onClick = onOpenPreRepairChecklist,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Pre-Repair Handover Checklist")
+                        Text("Before handing over your phone")
                     }
                 }
             }
@@ -266,7 +266,7 @@ fun RepairSessionsContent(
 
         // Session history
         Text(
-            text = "Session History (${uiState.historicalSessions.size})",
+            text = "Past repair checks (${uiState.historicalSessions.size})",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -280,7 +280,7 @@ fun RepairSessionsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "No completed or past repair sessions recorded yet.",
+                    text = "No past repair checks yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp)
@@ -336,7 +336,7 @@ private fun HistoricalSessionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = session.id,
+                    text = "Repair from ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis ?: session.createdAtEpochMillis)}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -348,7 +348,7 @@ private fun HistoricalSessionCard(
             }
 
             Text(
-                text = "Created: ${SessionFormatters.formatTimestamp(session.createdAtEpochMillis)} • Ended: ${SessionFormatters.formatTimestamp(session.endedAtEpochMillis)}",
+                text = "Started: ${SessionFormatters.formatTimestamp(session.startedAtEpochMillis ?: session.createdAtEpochMillis)} • Finished: ${session.endedAtEpochMillis?.let { SessionFormatters.formatTimestamp(it) } ?: "Still running"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -364,7 +364,7 @@ private fun HistoricalSessionCard(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Inspect Status")
+                    Text("Repair check status")
                 }
                 if (presentation.canViewReport) {
                     Button(
@@ -372,7 +372,7 @@ private fun HistoricalSessionCard(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("View Report")
+                        Text("View report")
                     }
                 }
             }
@@ -396,7 +396,7 @@ private fun RepairSessionsPreview() {
         startedAtEpochMillis = 1_700_000_001_000L,
         endedAtEpochMillis = null,
         configuration = config,
-        baselineScanId = "baseline-session-101"
+        baselineScanId = "starting check-session-101"
     )
     val completedSession = RepairSession(
         id = "session-100",
@@ -405,7 +405,7 @@ private fun RepairSessionsPreview() {
         startedAtEpochMillis = 1_699_000_001_000L,
         endedAtEpochMillis = 1_699_003_600_000L,
         configuration = config,
-        baselineScanId = "baseline-100",
+        baselineScanId = "starting check-100",
         finalScanId = "final-100",
         reportId = "report-100",
         finalScanRequestedAtEpochMillis = 1_699_003_500_000L

@@ -110,9 +110,9 @@ fun PinCreationContent(
             )
             Text(
                 text = if (uiState.isReplacingExistingPin) {
-                    "Update Owner PIN"
+                    "Update App PIN"
                 } else {
-                    "Create Owner PIN"
+                    "Create App PIN"
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
@@ -120,7 +120,7 @@ fun PinCreationContent(
         }
 
         Text(
-            text = "Protect repair baselines, active session controls, and audit reports from unauthorized changes if the device is unlocked during repair.",
+            text = "Use an app PIN to protect your repair records and controls, even when your phone is unlocked.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -152,7 +152,7 @@ fun PinCreationContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "• Stored only as a salted PBKDF2-HMAC-SHA256 verifier protected by Android Keystore.",
+                    text = "• Your PIN is protected on this phone. Keep it private.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -166,7 +166,7 @@ fun PinCreationContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.generalError,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.generalError),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp)
@@ -177,7 +177,7 @@ fun PinCreationContent(
         OutlinedTextField(
             value = uiState.pin,
             onValueChange = onPinChanged,
-            label = { Text("Enter Owner PIN") },
+            label = { Text("Enter App PIN") },
             placeholder = { Text("${PinValidator.MIN_PIN_LENGTH}–${PinValidator.MAX_PIN_LENGTH} digits") },
             singleLine = true,
             enabled = !uiState.isSaving,
@@ -210,7 +210,7 @@ fun PinCreationContent(
         OutlinedTextField(
             value = uiState.confirmPin,
             onValueChange = onConfirmPinChanged,
-            label = { Text("Confirm Owner PIN") },
+            label = { Text("Confirm App PIN") },
             placeholder = { Text("Re-enter PIN") },
             singleLine = true,
             enabled = !uiState.isSaving,
@@ -268,7 +268,7 @@ fun PinCreationContent(
             } else {
                 Text(
                     if (uiState.isReplacingExistingPin) {
-                        "Save New Owner PIN"
+                        "Save New App PIN"
                     } else {
                         "Save PIN & Continue"
                     }

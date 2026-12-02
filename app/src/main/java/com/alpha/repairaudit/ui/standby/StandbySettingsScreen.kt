@@ -80,12 +80,12 @@ fun StandbySettingsContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Lightweight Standby Settings",
+            text = "Background check settings",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Control whether periodic background standby is enabled, paused, or disabled through the app's operating-mode controller.",
+            text = "Choose whether to check available phone activity between repairs.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -99,7 +99,7 @@ fun StandbySettingsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.statusMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.statusMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(14.dp)
@@ -114,7 +114,7 @@ fun StandbySettingsContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = uiState.errorMessage,
+                    text = com.alpha.repairaudit.ui.components.consumerCopy(uiState.errorMessage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(14.dp)
@@ -134,7 +134,7 @@ fun StandbySettingsContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Standby Mode Controls",
+                    text = "Background check controls",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -165,9 +165,9 @@ fun StandbySettingsContent(
                     }
                     Text(
                         if (uiState.displayState == StandbyDisplayState.PAUSED) {
-                            "Resume / Enable Lightweight Standby"
+                            "Resume / Enable Background checks"
                         } else {
-                            "Enable Lightweight Standby"
+                            "Enable Background checks"
                         }
                     )
                 }
@@ -186,7 +186,7 @@ fun StandbySettingsContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pause Standby")
+                    Text("Pause background checks")
                 }
 
                 OutlinedButton(
@@ -205,12 +205,12 @@ fun StandbySettingsContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Disable Standby")
+                    Text("Turn off background checks")
                 }
 
                 if (inFullSession) {
                     Text(
-                        text = "A Full Repair Session is active (${uiState.activeFullSessionId ?: "active"}). Standby cannot be started during Full mode; disabling only clears the post-session auto-resume preference.",
+                        text = "A repair check is running. Background checks cannot start now. Turning them off here prevents them from restarting after the repair.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -237,13 +237,13 @@ fun StandbySettingsContent(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "How Lightweight Standby Works",
+                        text = "How background checks work",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "• Periodic & Deferred Only: Standby is NOT real-time monitoring; Android WorkManager scheduling may be delayed by Doze mode or battery optimization.\n• Scope: Captures lightweight usage/USB signals only (no file enumeration or SHA-256 hashing), retained for 3 days.\n• Session Handoff: Starting a Full Repair Session automatically suspends standby and restores it afterward if enabled.",
+                        text = "Background checks record available app and cable activity, not file changes. Your phone may delay them. Records are kept for three days. Repair checks pause background checks.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -256,7 +256,7 @@ fun StandbySettingsContent(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Inspect Standby Status, Delays & Gaps")
+            Text("See recent checks and pauses")
         }
     }
 }
@@ -287,22 +287,22 @@ internal fun StandbyStateSummaryCard(
     val reasonText = when (uiState.pauseReason) {
         StandbyPauseReason.OWNER_PAUSED -> "Paused manually by owner. Resume when you want periodic background checks again."
         StandbyPauseReason.SYSTEM_PAUSED -> if (uiState.isWorkScheduled == false) {
-            "Standby preference is enabled, but WorkManager periodic work is NOT currently scheduled."
+            "Background checks are turned on but are not running."
         } else {
-            "Paused or restricted (check Usage Access permission and Android background settings)."
+            "Your phone may have paused these checks to save battery."
         }
-        StandbyPauseReason.ACTIVE_FULL_SESSION -> "Temporarily suspended while Full Repair Session (${uiState.activeFullSessionId ?: "active"}) runs."
+        StandbyPauseReason.ACTIVE_FULL_SESSION -> "Paused while your repair check runs."
         StandbyPauseReason.NONE -> when (uiState.displayState) {
             StandbyDisplayState.ENABLED -> when {
                 uiState.hasVerifiedCollection ->
-                    "WorkManager periodic standby is scheduled and verified collecting (${uiState.workScheduleLabel})."
+                    "Background checks are running."
                 uiState.isWorkScheduled == true ->
-                    "WorkManager periodic standby is scheduled (${uiState.workScheduleLabel}); awaiting first collection run."
+                    "Waiting for the first background check."
                 else ->
-                    "Lightweight standby mode is enabled."
+                    "Background checks mode is enabled."
             }
-            StandbyDisplayState.DISABLED -> "Lightweight standby is turned off."
-            StandbyDisplayState.PAUSED -> "Lightweight standby is paused."
+            StandbyDisplayState.DISABLED -> "Background checks is turned off."
+            StandbyDisplayState.PAUSED -> "Background checks is paused."
         }
     }
 
@@ -316,7 +316,7 @@ internal fun StandbyStateSummaryCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Standby Status: $stateLabel",
+                text = "Background checks: $stateLabel",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = contentColor
@@ -327,7 +327,7 @@ internal fun StandbyStateSummaryCard(
                 color = contentColor
             )
             Text(
-                text = "Mode: ${uiState.operatingMode.name} • Preference: ${uiState.standbyPreferenceEnabled} • WorkManager: ${uiState.workScheduleLabel}",
+                text = "Your phone may pause or delay these checks to save battery.",
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor.copy(alpha = 0.85f)
             )

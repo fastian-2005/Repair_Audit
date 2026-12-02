@@ -238,12 +238,12 @@ enum class TopLevelDestination(
     REPAIR_SESSIONS(
         baseRoute = RepairAuditRoute.ROUTE_REPAIR_SESSIONS,
         navigationRoute = RepairAuditRoute.RepairSessions.route,
-        label = "Sessions"
+        label = "Repair checks"
     ),
     TIMELINE(
         baseRoute = RepairAuditRoute.ROUTE_TIMELINE,
         navigationRoute = RepairAuditRoute.Timeline.createRoute(),
-        label = "Timeline"
+        label = "Activity"
     ),
     REPORTS(
         baseRoute = RepairAuditRoute.ROUTE_REPORTS,
